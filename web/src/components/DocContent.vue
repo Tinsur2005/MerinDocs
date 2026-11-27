@@ -14,6 +14,118 @@ const emit = defineEmits(['navigate']);
 
 const activeId = ref('');
 
+// ---- 正文宽度：拖动右边缘调整，localStorage 记忆（刷新不丢失）----
+const DOC_WIDTH_KEY = 'merindocs-doc-width';
+const DOC_MIN_WIDTH = 480; // 再窄正文就挤成一条竖排
+const DOC_GAP = 40; // 正文与目录间距，与 .doc-layout 的 gap 一致
+const DOC_MOBILE_MAX = 900; // 与 CSS 中隐藏目录的断点一致
+// 正文块是居中的：宽度每变化 1px，右边缘只移动 0.5px，故按 2 倍换算，让边缘跟手
+const DRAG_GAIN = 2;
+
+const layoutRef = ref(null);
+const articleRef = ref(null);
+const tocRef = ref(null);
+// 同步读取记忆宽度：首帧渲染就带上了，刷新时不会先铺满再缩窄
+const docWidth = ref(readSavedDocWidth());
+const wideScreen = ref(window.innerWidth > DOC_MOBILE_MAX); // 窄屏不套用自定义宽度
+
+function readSavedDocWidth() {
+  try {
+    const v = Number(localStorage.getItem(DOC_WIDTH_KEY)) || 0;
+    return v >= DOC_MIN_WIDTH ? v : 0;
+  } catch {
+    return 0; // 隐私模式下 localStorage 不可用
+  }
+}
+
+const articleStyle = computed(() =>
+  docWidth.value && wideScreen.value
+    ? { flex: `0 0 ${docWidth.value}px`, width: `${docWidth.value}px` }
+    : null
+);
+
+// 可拖动的宽度上限：布局可用宽度减去目录与间距
+function maxDocWidth() {
+  const layout = layoutRef.value;
+  if (!layout) return DOC_MIN_WIDTH;
+  const tocW = tocRef.value ? tocRef.value.offsetWidth + DOC_GAP : 0;
+  return Math.max(DOC_MIN_WIDTH, layout.clientWidth - tocW);
+}
+
+// 设到上限即等同铺满，直接回到「未自定义」，避免窗口变大后留白
+function applyDocWidth(px) {
+  if (px >= maxDocWidth()) {
+    docWidth.value = 0;
+    return;
+  }
+  docWidth.value = Math.max(DOC_MIN_WIDTH, Math.round(px));
+}
+
+function saveDocWidth() {
+  try {
+    if (docWidth.value) localStorage.setItem(DOC_WIDTH_KEY, String(docWidth.value));
+    else localStorage.removeItem(DOC_WIDTH_KEY);
+  } catch {
+    /* 隐私模式下 localStorage 不可用，忽略即可 */
+  }
+}
+
+let docResize = null;
+
+function startDocResize(e) {
+  if (e.button != null && e.button !== 0) return;
+  e.preventDefault();
+  docResize = { startX: e.clientX, startWidth: articleRef.value?.offsetWidth || 0 };
+  document.documentElement.classList.add('resizing-doc');
+  // 指针捕获：拖到窗口外也能持续收到 pointermove，不会卡在拖拽态
+  e.currentTarget.setPointerCapture?.(e.pointerId);
+  window.addEventListener('pointermove', onDocResizeMove);
+  window.addEventListener('pointerup', endDocResize);
+  window.addEventListener('pointercancel', endDocResize);
+}
+
+function onDocResizeMove(e) {
+  if (!docResize) return;
+  applyDocWidth(docResize.startWidth + (e.clientX - docResize.startX) * DRAG_GAIN);
+}
+
+function endDocResize() {
+  if (!docResize) return;
+  docResize = null;
+  document.documentElement.classList.remove('resizing-doc');
+  window.removeEventListener('pointermove', onDocResizeMove);
+  window.removeEventListener('pointerup', endDocResize);
+  window.removeEventListener('pointercancel', endDocResize);
+  saveDocWidth();
+}
+
+// 双击手柄：恢复铺满并清掉记忆值
+function resetDocWidth() {
+  docWidth.value = 0;
+  saveDocWidth();
+}
+
+function syncDocWidth() {
+  wideScreen.value = window.innerWidth > DOC_MOBILE_MAX;
+  // 窗口变小导致自定义宽度超上限：回到铺满，避免目录被挤出视口
+  if (docWidth.value && docWidth.value >= maxDocWidth()) docWidth.value = 0;
+}
+
+onMounted(() => {
+  // 首帧已带上记忆宽度，这里按当前可用宽度再校验一次（超出就回到铺满）
+  if (docWidth.value) {
+    const max = maxDocWidth();
+    // 留几像素容差：滚动条出现/消失会让可用宽度小幅变化
+    docWidth.value =
+      docWidth.value < max + 8 ? Math.max(DOC_MIN_WIDTH, Math.min(docWidth.value, max - 1)) : 0;
+  }
+  window.addEventListener('resize', syncDocWidth);
+});
+
+onBeforeUnmount(() => {
+  window.removeEventListener('resize', syncDocWidth);
+});
+
 // 加密文档顶部的黄色提示条：可手动关闭，切换到新文档时重新出现
 const showProtectedNotice = ref(true);
 
@@ -374,8 +486,17 @@ onBeforeUnmount(() => {
 
 <template>
   <!-- 先渲染内容：切换文章时保留旧内容可见，避免整屏闪"加载中" -->
-  <div v-if="doc" class="doc-layout doc-fade-in">
-    <article class="doc-article">
+  <div v-if="doc" ref="layoutRef" class="doc-layout doc-fade-in">
+    <article ref="articleRef" class="doc-article" :style="articleStyle">
+      <!-- 拖拽手柄：贴在卡片右边缘，拖动改宽度，双击恢复铺满 -->
+      <button
+        class="doc-resizer"
+        type="button"
+        title="拖动调整正文宽度，双击恢复铺满"
+        aria-label="拖动调整正文宽度"
+        @pointerdown="startDocResize"
+        @dblclick="resetDocWidth"
+      ></button>
       <!-- 发布/更新时间信息条 -->
       <DocMeta :published-at="doc.publishedAt" :updated-at="doc.updatedAt" />
       <!-- 加密文档提示条：仅解锁后的加密文档显示，可关闭 -->
@@ -432,7 +553,7 @@ onBeforeUnmount(() => {
         </button>
       </nav>
     </article>
-    <aside v-if="doc.toc && doc.toc.length" class="doc-toc">
+    <aside v-if="doc.toc && doc.toc.length" ref="tocRef" class="doc-toc">
       <div class="toc-title">本页目录</div>
       <TocNode
         :nodes="tocTree"

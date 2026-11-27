@@ -763,10 +763,12 @@ body {
   display: flex;
   gap: 40px;
   align-items: flex-start;
+  /* 自定义正文宽度小于可用宽度时，正文+目录作为一组居中，避免空白全堆在右侧 */
+  justify-content: center;
   /* width:100% 必须保留：margin: 0 auto 会让纵向 flex 容器里的子项
      放弃拉伸、按内容定宽，窄屏下被内容撑到 max-width 而溢出视口 */
   width: 100%;
-  /* 不设固定上限：大屏下正文铺满可用宽度，避免两侧留出大片空白 */
+  /* 不设固定上限：大屏下正文铺满可用宽度，具体宽度由拖拽手柄决定 */
   max-width: 100%;
   margin: 0 auto;
   min-width: 0;
@@ -886,12 +888,61 @@ body {
   min-width: 0;
   max-width: 100%; /* 窄屏下卡片不超出视口 */
   overflow: hidden; /* 桌面端：防止内部内容溢出到 TOC 区域 */
+  position: relative; /* 作为右侧拖拽手柄的定位基准 */
   /* 正文白卡片：在浅灰画布上浮起，与侧栏/TOC 同一层级，告别扁平 */
   background: var(--color-bg);
   border: 1px solid var(--color-border);
   border-radius: 12px;
   box-shadow: var(--color-shadow-sm), var(--color-shadow-lg);
   padding: 32px 36px 36px;
+}
+
+/* 正文宽度拖拽手柄：贴在卡片右边缘的一条透明热区，悬停时显示竖线 */
+.doc-resizer {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: 12px;
+  padding: 0;
+  border: none;
+  background: transparent;
+  cursor: ew-resize;
+  /* 触屏关键：不让浏览器把手势当成滚动接管，pointermove 才能持续收到 */
+  touch-action: none;
+  -webkit-user-select: none;
+  user-select: none;
+  z-index: 6;
+  outline: none;
+}
+
+.doc-resizer::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: 2px;
+  background: var(--color-primary);
+  opacity: 0;
+  transition: opacity 0.15s;
+}
+
+.doc-resizer:hover::after,
+:root.resizing-doc .doc-resizer::after {
+  opacity: 0.6;
+}
+
+/* 触屏设备没有 hover：加宽热区，方便手指抓取 */
+@media (pointer: coarse) {
+  .doc-resizer {
+    width: 18px;
+  }
+}
+
+/* 拖拽期间禁止选中文字，避免正文被整段刷蓝 */
+:root.resizing-doc body {
+  user-select: none;
 }
 
 .doc-title {
@@ -1187,6 +1238,11 @@ body {
   .doc-layout {
     gap: 0;
     min-width: 0;
+  }
+
+  /* 窄屏目录隐藏，正文宽度拖拽一并停用（记忆值仍然保留，回大屏再恢复） */
+  .doc-resizer {
+    display: none;
   }
 
   /* 窄屏：正文卡片内边距收窄 */
