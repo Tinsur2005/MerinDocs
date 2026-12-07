@@ -5,6 +5,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { NOTE_DIR, PORT } from './config.js';
 import docRouter from './routes/doc.js';
+import subscribeRouter from './routes/subscribe.js';
 import { getSiteConfig } from './services/siteConfig.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -26,6 +27,8 @@ app.use(
 );
 
 // API 路由
+// 原生订阅协议单独挂载，避免和现有文档 API 的路由命名混在一起
+app.use('/api/subscribe', subscribeRouter);
 app.use('/api', docRouter);
 
 // 生产模式：托管前端构建产物（web/dist），单端口运行

@@ -9,6 +9,7 @@ import { getSiteConfig } from '../services/siteConfig.js';
 import { getLockRemaining, recordFailure, resetFailures } from '../services/rateLimit.js';
 import { hashPassword, verifyPassword } from '../utils/protect.js';
 import { getTimestamps, clearTimestampCache } from '../utils/timestamps.js';
+import { clearSubscriptionCache } from '../services/subscription.js';
 
 const router = Router();
 
@@ -208,6 +209,7 @@ router.post('/refresh', (req, res) => {
   clearRenderCache();
   clearSearchCache();
   clearTimestampCache();
+  clearSubscriptionCache();
   res.json({ ok: true });
 });
 
