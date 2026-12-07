@@ -6,6 +6,7 @@ import { scanTree, getFlatList, clearCache } from '../services/scanner.js';
 import { renderFile, clearRenderCache } from '../services/parser.js';
 import { searchNotes, clearSearchCache } from '../services/search.js';
 import { getSiteConfig } from '../services/siteConfig.js';
+import { getRecentDocs } from '../services/recent.js';
 import { getLockRemaining, recordFailure, resetFailures } from '../services/rateLimit.js';
 import { hashPassword, verifyPassword } from '../utils/protect.js';
 import { getTimestamps, clearTimestampCache } from '../utils/timestamps.js';
@@ -34,6 +35,16 @@ router.get('/home', async (req, res) => {
       return res.json({ exists: false });
     }
     res.json({ exists: true, title: entry.title || '首页', html: entry.html, toc: entry.toc });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
+/** 首页最近动态：最近更新的若干篇文档 */
+router.get('/recent', async (req, res) => {
+  try {
+    const limit = Math.min(Math.max(Number(req.query.limit) || 5, 1), 20);
+    res.json({ items: await getRecentDocs(limit) });
   } catch (e) {
     res.status(500).json({ error: e.message });
   }

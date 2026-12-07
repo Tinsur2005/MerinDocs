@@ -59,4 +59,7 @@ export const getHome = () => {
 export const searchNotes = (q) =>
   http.get('/api/search', { params: { q } }).then((r) => r.data);
 
+// 首页最近动态：最近更新的文档
+export const getRecent = () => http.get('/api/recent').then((r) => r.data);
+
 export const getSiteConfig = () => http.get('/api/site-config').then((r) => r.data);

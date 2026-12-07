@@ -511,6 +511,8 @@ onBeforeUnmount(() => {
       </div>
       <!-- 标题由 markdown-body 里的 h1 自然渲染，避免重复 -->
       <div class="markdown-body" v-html="doc.html"></div>
+      <!-- 正文尾部扩展区（首页用于渲染「最近动态」） -->
+      <slot name="after-content"></slot>
       <nav class="doc-nav">
         <button v-if="doc.prev" class="nav-btn" @click="emit('navigate', doc.prev)">
           <span class="nav-btn-label">上一篇：{{ doc.prev.name }}</span>

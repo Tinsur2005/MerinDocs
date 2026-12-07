@@ -1,6 +1,7 @@
 <script setup>
 import { ref, onMounted } from 'vue';
 import DocContent from '../components/DocContent.vue';
+import RecentUpdates from '../components/RecentUpdates.vue';
 import ProgressBar from '../components/ProgressBar.vue';
 import { getHome, getCachedHome } from '../api';
 import { siteConfig } from '../siteConfig';
@@ -59,7 +60,12 @@ onMounted(async () => {
       </div>
     </div>
   </Transition>
-  <DocContent v-if="doc" :doc="doc" />
+  <DocContent v-if="doc" :doc="doc">
+    <!-- 正文下方的最近动态（最近更新的 5 篇笔记） -->
+    <template #after-content>
+      <RecentUpdates />
+    </template>
+  </DocContent>
   <div v-if="!loading && missing" class="doc-placeholder">
     尚未创建 README.md，请在 note 目录添加首页内容。
   </div>

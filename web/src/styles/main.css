@@ -198,14 +198,24 @@ body {
   white-space: nowrap;
 }
 
-.header-logo {
+/* 品牌 Logo：图片字标，深色模式切换为浅色文字版本 */
+.header-logo-img {
+  display: block;
+  height: 30px;
+  width: auto;
   flex-shrink: 0;
 }
 
-.header-title {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+.header-logo-dark {
+  display: none;
+}
+
+:root[data-theme='dark'] .header-logo-light {
+  display: none;
+}
+
+:root[data-theme='dark'] .header-logo-dark {
+  display: block;
 }
 
 .header-nav {
@@ -1929,4 +1939,119 @@ body {
 .doc-password-btn:disabled {
   cursor: not-allowed;
   opacity: 0.5;
+}
+
+/* 首页正文内的「最近动态」：简约时间线 */
+.recent-inline {
+  margin-top: 36px;
+}
+
+.recent-inline-title {
+  margin-bottom: 10px;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--color-text);
+}
+
+.recent-timeline {
+  position: relative;
+  padding-left: 20px;
+}
+
+/* 贯穿时间线的竖线：上端对齐首个圆点，下端对齐末个圆点 */
+.recent-timeline-rail {
+  position: absolute;
+  left: 5.5px;
+  top: 16px;
+  bottom: 16px;
+  width: 1px;
+  background: var(--color-border);
+}
+
+.recent-timeline-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.recent-timeline-item {
+  position: relative;
+}
+
+.recent-timeline-dot {
+  position: absolute;
+  left: -18px;
+  top: 13px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--color-bg);
+  border: 1.5px solid var(--color-primary);
+}
+
+.recent-timeline-link {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 0;
+  text-decoration: none;
+  color: var(--color-text);
+}
+
+.recent-timeline-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 14px;
+  transition: color 0.15s;
+}
+
+.recent-timeline-link:hover .recent-timeline-name {
+  color: var(--color-primary);
+}
+
+.recent-timeline-tag {
+  flex-shrink: 0;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--color-tag-bg);
+  color: var(--color-muted);
+  font-size: 11.5px;
+  line-height: 1.6;
+  white-space: nowrap;
+}
+
+.recent-timeline-date {
+  flex-shrink: 0;
+  color: var(--color-muted);
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.recent-timeline-status {
+  flex-shrink: 0;
+  width: 2.4em;
+  text-align: right;
+  font-size: 12.5px;
+}
+
+.recent-timeline-status.is-new {
+  color: #16a34a;
+}
+
+.recent-timeline-status.is-update {
+  color: var(--color-primary);
+}
+
+:root[data-theme='dark'] .recent-timeline-status.is-new {
+  color: #4ade80;
+}
+
+@media (max-width: 600px) {
+  .recent-timeline-tag {
+    display: none;
+  }
 }

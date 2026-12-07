@@ -63,8 +63,8 @@ onBeforeUnmount(() => {
       <span></span><span></span><span></span>
     </button>
     <div ref="brandRef" class="header-brand">
-      <span class="header-logo">📚</span>
-      <span class="header-title">{{ siteConfig.navbar.title }}</span>
+      <img class="header-logo-img header-logo-light" src="/logo.png" :alt="siteConfig.navbar.title" @load="measure" />
+      <img class="header-logo-img header-logo-dark" src="/logo-dark.png" alt="" aria-hidden="true" @load="measure" />
     </div>
     <nav ref="navRef" class="header-nav">
       <!-- 空间足够：按钮平铺 -->
