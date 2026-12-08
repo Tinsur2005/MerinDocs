@@ -4,6 +4,7 @@ import TocNode from './TocNode.vue';
 import RedirectConfirm from './RedirectConfirm.vue';
 import DocMeta from './DocMeta.vue';
 import { showToast } from '../toast';
+import { readPos, savePos } from '../readingPos';
 
 const props = defineProps({
   doc: { type: Object, default: null },
@@ -125,6 +126,128 @@ onMounted(() => {
 onBeforeUnmount(() => {
   window.removeEventListener('resize', syncDocWidth);
 });
+
+// ---- 阅读位置记忆：按文档短码记录滚动位置，下次进入自动落回原处 ----
+const POS_MIN_Y = 200; // 滚动不到这个距离就视为"还在顶部"，不覆盖已有记录
+const POS_LINE = 90; // 判定"读到哪一节"的参考线，与目录高亮阈值保持一致
+const POS_SUPPRESS_MS = 320; // 切文档后短暂屏蔽记录，避免把归零后的滚动写进新文档
+const POS_MIN_JUMP = 120; // 与上次位置相差太小时不跳，省得页面抖一下
+
+const resumeHint = ref(false);
+let posKey = ''; // 当前文档的短码；空字符串表示不记录（加密文档等）
+let posTimer = 0;
+let posSuppressUntil = 0;
+let hintTimer = 0;
+let hintAt = 0;
+
+/** 用短码做键：长链 / 短链进来的是同一篇，刷新、换设备都落在同一条记录上 */
+function currentPosKey() {
+  const d = props.doc;
+  if (!d || d.locked) return '';
+  return d.slug || d.path || '';
+}
+
+function scrollRange() {
+  return Math.max(0, document.documentElement.scrollHeight - window.innerHeight);
+}
+
+/**
+ * 找滚动位置上方最近的标题，把位置锚在"第几节 + 节内偏移"上。
+ * 标题用正文里的实际元素（id 形如 toc-N），因此切换文档的瞬间（DOM 还是旧内容）也能正确取值。
+ */
+function headingAbove(y) {
+  const body = document.querySelector('.markdown-body');
+  if (!body) return null;
+  let id = '';
+  let off = 0;
+  for (const el of body.querySelectorAll('h1[id], h2[id], h3[id], h4[id], h5[id], h6[id]')) {
+    const top = el.getBoundingClientRect().top + y;
+    if (top <= y + POS_LINE) {
+      id = el.id;
+      off = y - top;
+    }
+  }
+  return id ? { id, off } : null;
+}
+
+function saveNow() {
+  if (!posKey || Date.now() < posSuppressUntil) return;
+  const y = window.scrollY;
+  const max = scrollRange();
+  // 基本还在顶部就不覆盖旧记录：从上一篇"滚回顶部再翻页"是导航动作，不该把读到的进度抹掉
+  if (y < POS_MIN_Y || max <= 0) return;
+  const anchor = headingAbove(y);
+  savePos(posKey, {
+    y: Math.round(y),
+    r: Math.min(1, y / max),
+    id: anchor ? anchor.id : '',
+    off: anchor ? Math.round(anchor.off) : 0,
+  });
+}
+
+// 防抖：滚动停下来 400ms 才写一次，连续滚动期间不反复序列化 localStorage
+function scheduleSave() {
+  if (!posKey) return;
+  clearTimeout(posTimer);
+  posTimer = setTimeout(() => {
+    posTimer = 0;
+    saveNow();
+  }, 400);
+}
+
+function onScrollSave() {
+  // 用户自己滚动就收起提示：程序化滚动（回位、还原位置）都发生在提示出现后的短时间内，不会误关
+  if (resumeHint.value && Date.now() - hintAt > 500) hideResumeHint();
+  scheduleSave();
+}
+
+function onVisibility() {
+  if (document.visibilityState === 'hidden') saveNow();
+}
+
+function showResumeHint() {
+  resumeHint.value = true;
+  hintAt = Date.now();
+  clearTimeout(hintTimer);
+  hintTimer = setTimeout(() => (resumeHint.value = false), 8000);
+}
+
+function hideResumeHint() {
+  resumeHint.value = false;
+  clearTimeout(hintTimer);
+}
+
+function backToTop() {
+  hideResumeHint();
+  window.scrollTo({ top: 0, behavior: 'smooth' });
+}
+
+/** 落回上次位置；返回是否真的跳了（跳了才弹提示） */
+function restorePos() {
+  if (!posKey) return false;
+  const pos = readPos(posKey);
+  if (!pos) return false;
+  const max = scrollRange();
+  if (max <= 0) return false;
+
+  let target = null;
+  const anchorEl = pos.id ? document.getElementById(pos.id) : null;
+  if (anchorEl) {
+    // 按标题定位：窗口宽度、字号变化后仍落在同一段内容上
+    target = anchorEl.getBoundingClientRect().top + window.scrollY + (pos.off || 0);
+  } else if (typeof pos.r === 'number') {
+    // 标题对不上（笔记改过结构）就退回全文比例
+    target = pos.r * max;
+  }
+  if (target == null) return false;
+
+  target = Math.max(0, Math.min(target, max));
+  if (Math.abs(window.scrollY - target) < POS_MIN_JUMP) return false;
+
+  window.scrollTo({ top: target });
+  showResumeHint();
+  return true;
+}
 
 // 加密文档顶部的黄色提示条：可手动关闭，切换到新文档时重新出现
 const showProtectedNotice = ref(true);
@@ -316,6 +439,14 @@ function updateActive() {
 watch(
   () => props.doc,
   (d) => {
+    // 先把上一篇的阅读位置落盘：此刻正文 DOM 仍是旧内容，取到的标题与偏移才是对的
+    saveNow();
+    clearTimeout(posTimer);
+    posTimer = 0;
+    posSuppressUntil = Date.now() + POS_SUPPRESS_MS;
+    posKey = d && !d.locked ? d.slug || d.path || '' : '';
+    hideResumeHint();
+
     // 新文档：重置加密提示条与目录折叠状态（1~2 级展开、3 级及以上收起），并展开首个标题链
     showProtectedNotice.value = true;
     collapsed.value = seedCollapsed(d?.toc || []);
@@ -329,10 +460,10 @@ watch(
       enhanceCodeBlocks();
       enhanceImages();
       updateActive();
+      // 搜索定位优先；没有搜索意图时落回这篇文档上次读到的位置
       window.scrollTo({ top: 0 });
-      // 搜索结果定位：先回顶部再高亮，随后平滑滚到命中小节
       applySearchHighlight();
-      scrollToSearchAnchor();
+      if (!scrollToSearchAnchor()) restorePos();
       // 新文档渐显：移除再重新加回淡入 class，触发 CSS 动画重播
       const el = document.querySelector('.doc-layout');
       if (el) {
@@ -405,7 +536,8 @@ function applySearchHighlight() {
 }
 
 // 滚动到关键词出现的位置：优先第一个高亮标记（命中词所在的正文/代码块），
-// 让关键词落在视口上部偏中、周围上下文可见；无高亮时退回命中小节标题
+// 让关键词落在视口上部偏中、周围上下文可见；无高亮时退回命中小节标题。
+// 返回是否真的定位过——定位过就不再做"回到上次阅读位置"，搜索意图优先
 function scrollToSearchAnchor() {
   const body = document.querySelector('.markdown-body');
   const mark = body && body.querySelector('.search-highlight');
@@ -413,11 +545,13 @@ function scrollToSearchAnchor() {
     const top =
       mark.getBoundingClientRect().top + window.scrollY - Math.max(70, Math.round(window.innerHeight * 0.2));
     window.scrollTo({ top, behavior: 'smooth' });
-    return;
+    return true;
   }
-  if (props.anchor == null) return;
+  if (props.anchor == null) return false;
   const id = `toc-${props.anchor}`;
-  if (document.getElementById(id)) scrollToHeading(id);
+  if (!document.getElementById(id)) return false;
+  scrollToHeading(id);
+  return true;
 }
 
 // 同一篇文档内反复点搜索结果（docPath 不变、仅 query 变）：重新高亮并滚动定位
@@ -460,22 +594,37 @@ function onRedirectConfirm() {
 
 onMounted(() => {
   window.addEventListener('scroll', updateActive, { passive: true });
+  window.addEventListener('scroll', onScrollSave, { passive: true });
+  window.addEventListener('pagehide', saveNow);
+  document.addEventListener('visibilitychange', onVisibility);
   window.addEventListener('keydown', onKey);
   document.addEventListener('copy', onCopy);
   document.addEventListener('click', onClick);
-  // 进入新文档（组件挂载）：补跑代码块/图片增强、刷新 TOC 高亮并回到顶部；
-  // 深链接（刷新带 ?hl= 的地址）时 watcher 不会触发，这里也要应用搜索定位
+
+  // 进入新文档（组件挂载）：补跑代码块/图片增强、刷新 TOC 高亮；
+  // 深链接（刷新带 ?hl= 的地址）以搜索定位为准，否则落回上次阅读位置
+  posKey = currentPosKey();
   nextTick(() => {
     enhanceCodeBlocks();
     enhanceImages();
     updateActive();
-    window.scrollTo({ top: 0 });
     applySearchHighlight();
-    scrollToSearchAnchor();
+    const searching = Boolean((props.highlight || '').trim()) || props.anchor != null;
+    if (searching || !restorePos()) {
+      window.scrollTo({ top: 0 });
+      scrollToSearchAnchor();
+    }
   });
 });
 onBeforeUnmount(() => {
+  // 离开前把当前位置记下来：切首页、关页面、换文档都靠这一手
+  saveNow();
+  clearTimeout(posTimer);
+  clearTimeout(hintTimer);
   window.removeEventListener('scroll', updateActive);
+  window.removeEventListener('scroll', onScrollSave);
+  window.removeEventListener('pagehide', saveNow);
+  document.removeEventListener('visibilitychange', onVisibility);
   window.removeEventListener('keydown', onKey);
   document.removeEventListener('copy', onCopy);
   document.removeEventListener('click', onClick);
@@ -570,6 +719,16 @@ onBeforeUnmount(() => {
 
   <!-- 正文外链跳转确认弹窗（含安全域名判断） -->
   <RedirectConfirm v-model="showRedirect" :url="redirectUrl" @confirm="onRedirectConfirm" />
+
+  <!-- 回到上次阅读位置提示：teleport 到 body，避免被正文卡片的 overflow/渐显位移影响定位 -->
+  <teleport to="body">
+    <Transition name="resume-fade">
+      <div v-if="resumeHint" class="read-resume" role="status">
+        <span>已回到上次阅读位置</span>
+        <button type="button" class="read-resume-btn" @click="backToTop">回到顶部</button>
+      </div>
+    </Transition>
+  </teleport>
 
   <!-- 图片灯箱：@wheel.prevent 拦截整个蒙层的滚轮，保证背景页面不被滑动 -->
   <teleport to="body">

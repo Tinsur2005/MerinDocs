@@ -854,6 +854,55 @@ body {
   }
 }
 
+/* 回到上次阅读位置提示：底部居中胶囊，几秒后自动淡出，也可直接回顶部 */
+.read-resume {
+  position: fixed;
+  left: 50%;
+  bottom: 24px;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 8px 7px 16px;
+  border-radius: 999px;
+  border: 1px solid var(--color-border);
+  background: var(--color-bg);
+  color: var(--color-text-secondary);
+  font-size: 13px;
+  line-height: 1;
+  white-space: nowrap;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.16);
+  z-index: 95;
+}
+
+.read-resume-btn {
+  border: 0;
+  border-radius: 999px;
+  padding: 6px 12px;
+  background: var(--color-hover);
+  color: var(--color-text);
+  font-size: 13px;
+  line-height: 1;
+  cursor: pointer;
+  transition: background 0.2s, color 0.2s;
+}
+
+.read-resume-btn:hover {
+  background: var(--color-primary);
+  color: #fff;
+}
+
+.resume-fade-enter-active,
+.resume-fade-leave-active {
+  transition: opacity 0.25s ease, transform 0.25s ease;
+}
+
+.resume-fade-enter-from,
+.resume-fade-leave-to {
+  opacity: 0;
+  transform: translate(-50%, 8px);
+}
+
 /* 加载进度条：固定贴页面最顶端，颜色随主题（浅色绿 / 深色天蓝） */
 .progress-bar {
   position: fixed;
@@ -889,6 +938,11 @@ body {
   }
   .toc-children,
   .toc-arrow {
+    transition: none;
+  }
+
+  .resume-fade-enter-active,
+  .resume-fade-leave-active {
     transition: none;
   }
 }
