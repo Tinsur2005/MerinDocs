@@ -53,7 +53,13 @@ function formatDay(iso) {
           <component
             :is="item.redirect ? 'a' : RouterLink"
             class="recent-timeline-link"
-            v-bind="item.redirect ? { href: item.redirect } : { to: { name: 'doc', params: { docPath: item.path } } }"
+            v-bind="
+              item.redirect
+                ? { href: item.redirect }
+                : item.slug
+                  ? { to: { name: 'doc-slug', params: { slug: item.slug } } }
+                  : { to: { name: 'doc', params: { docPath: item.path } } }
+            "
             @click="onLinkClick(item, $event)"
           >
             <span class="recent-timeline-name">{{ item.name }}</span>

@@ -2,22 +2,67 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { NOTE_DIR, CATEGORY_ORDER } from '../config.js';
 import { parseFileName } from '../utils/path.js';
+import { assignSlugs, isValidSlug } from '../utils/slug.js';
 
 let cache = null;
+// 短码索引：slug -> 相对路径；以及反查表 path -> slug（随目录扫描一起重建）
+let slugIndex = null;
+let slugByPath = null;
 
 /**
  * 扫描 note 目录，构建分类导航树（结果内存缓存）。
  * 支持文件夹嵌套：note/A -> A/B -> A/B/C，递归实现，天然支持三层及更多层。
  * 节点统一为 { type, name, order, path, ... }：
  *   - 文件夹：{ type: 'dir', name, order, path, children }
- *   - 文档：  { type: 'file', name, order, path, redirect }
+ *   - 文档：  { type: 'file', name, order, path, slug, redirect }
  * 顶层只收集文件夹（README.md 是首页，不进导航树）；嵌套层同时收集子文件夹与 md 文档。
  */
 export async function scanTree() {
   if (cache) return cache;
   const categories = await scanDir(NOTE_DIR, '', 0);
+  buildSlugIndex(categories);
   cache = categories;
   return categories;
+}
+
+/**
+ * 扫描完成后统一分配短码：短码是全局唯一的，必须在拿到全量文档路径后才能算，
+ * 所以不放在 scanDir 里，而是扫完整棵树再回填到每个 file 节点上。
+ */
+function buildSlugIndex(nodes) {
+  const paths = [];
+  const collect = (list) => {
+    for (const n of list) {
+      if (n.type === 'file') paths.push(n.path);
+      else if (n.children) collect(n.children);
+    }
+  };
+  collect(nodes);
+
+  const { bySlug, byPath } = assignSlugs(paths);
+  slugIndex = bySlug;
+  slugByPath = byPath;
+
+  const apply = (list) => {
+    for (const n of list) {
+      if (n.type === 'file') n.slug = byPath.get(n.path);
+      else if (n.children) apply(n.children);
+    }
+  };
+  apply(nodes);
+}
+
+/** 短码 -> 相对路径；短码非法或找不到返回 null */
+export async function resolveSlug(slug) {
+  await scanTree();
+  if (!isValidSlug(slug)) return null;
+  return (slugIndex && slugIndex.get(slug)) || null;
+}
+
+/** 相对路径 -> 短码；文档不存在返回 null */
+export async function getSlugForPath(relPath) {
+  await scanTree();
+  return (slugByPath && slugByPath.get(relPath)) || null;
 }
 
 /** 递归扫描一层目录：返回该目录下排序后的 子文件夹 + md 文档 节点 */
@@ -95,6 +140,8 @@ function getCategoryOrder(name) {
 /** 清空扫描缓存（新增笔记后调用） */
 export function clearCache() {
   cache = null;
+  slugIndex = null;
+  slugByPath = null;
 }
 
 /**

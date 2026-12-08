@@ -1,6 +1,6 @@
 <script setup>
 import { ref, onMounted } from 'vue';
-import { useRouter, useRoute } from 'vue-router';
+import { useRouter } from 'vue-router';
 import SideBar from './components/SideBar.vue';
 import DocHeader from './components/DocHeader.vue';
 import AppFooter from './components/AppFooter.vue';
@@ -10,13 +10,13 @@ import RedirectConfirm from './components/RedirectConfirm.vue';
 import { getTree } from './api';
 import { loadSiteConfig } from './siteConfig';
 import { viewLoading } from './loading';
+import { currentDocPath } from './currentDoc';
 
 const tree = ref([]);
 const sidebarOpen = ref(false);
 // 导航栏整体收起/展开（仅 PC 端）：默认展开，切换只影响本次会话，不做持久化
 const navCollapsed = ref(false);
 const router = useRouter();
-const route = useRoute();
 
 // 导航栏宽度：拖拽手柄实时拉伸（仅 PC 端），范围 160~420px，只影响本次会话
 const MIN_NAV_WIDTH = 160;
@@ -104,7 +104,11 @@ function goTo(file) {
   if (file.anchor != null) query.anchor = String(file.anchor);
   // 跨视图切换（首页↔文档）由路由守卫显示全局遮罩，内容就绪后由目标视图隐藏；
   // 文档→文档同组件切换，由 DocView 自己管理遮罩（旧文档保留可见）
-  router.push({ name: 'doc', params: { docPath: file.path }, query });
+  // 有短码就走短链，没有（异常数据）退回长路径
+  const target = file.slug
+    ? { name: 'doc-slug', params: { slug: file.slug }, query }
+    : { name: 'doc', params: { docPath: file.path }, query };
+  router.push(target);
   sidebarOpen.value = false;
 }
 
@@ -123,7 +127,7 @@ function onRedirectConfirm() {
       <div v-if="sidebarOpen" class="sidebar-overlay" @click="sidebarOpen = false"></div>
       <SideBar
         :tree="tree"
-        :current="route.params.docPath"
+        :current="currentDocPath"
         :open="sidebarOpen"
         :nav-collapsed="navCollapsed"
         @select="goTo"

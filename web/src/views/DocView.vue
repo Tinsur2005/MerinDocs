@@ -6,10 +6,12 @@ import PasswordGate from '../components/PasswordGate.vue';
 import PdfViewer from '../components/PdfViewer.vue';
 import ProgressBar from '../components/ProgressBar.vue';
 import RedirectConfirm from '../components/RedirectConfirm.vue';
+import ShareButton from '../components/ShareButton.vue';
 import NotFoundView from './NotFoundView.vue';
-import { getDoc, getCachedDoc } from '../api';
+import { getDoc, getDocBySlug, getCachedDoc, cacheDoc, slugOfPath, pathOfSlug } from '../api';
 import { siteConfig } from '../siteConfig';
 import { hideViewLoading } from '../loading';
+import { currentDocPath } from '../currentDoc';
 
 const route = useRoute();
 const router = useRouter();
@@ -20,25 +22,48 @@ const loading = ref(false);
 let loadSeq = 0;
 // 加载遮罩的最短展示时长，避免缓存命中也“秒开”显得太突兀
 const MIN_LOADING_MS = 300;
+// 已加载（或正在加载）的文档标识：s:短码 / p:相对路径。
+// 老链接换成短链后路由会再触发一次 watch，靠它跳过重复请求
+let loadedKey = '';
 
-async function load(path) {
-  if (!path) return;
+async function load() {
+  const slug = route.params.slug || '';
+  const docPath = route.params.docPath || '';
+  if (!slug && !docPath) return;
+  const key = slug ? `s:${slug}` : `p:${docPath}`;
+  if (key === loadedKey) return;
+  loadedKey = key;
+
   const seq = ++loadSeq;
   loading.value = true;
+  // 侧边栏高亮用真实路径：短链入口先查本地反查表，命中即可在加载期间就高亮
+  currentDocPath.value = docPath || pathOfSlug(slug) || '';
   // 不"先跳回顶部再加载"：遮罩覆盖当前滚动位置即可（sticky 居中），
   // 新内容就绪后由 DocContent 在渲染时滚回顶部
   // 最短展示时长与请求并行计时：即使命中缓存，遮罩也至少停留一小会儿
   const minDelay = new Promise((r) => setTimeout(r, MIN_LOADING_MS));
   try {
-    const hit = getCachedDoc(path);
-    const data = hit || (await getDoc(path));
+    // 老链接先查本地对照表：命中短码就能复用会话缓存与已保存的密码令牌
+    const cacheSlug = slug || slugOfPath(docPath);
+    const hit = cacheSlug ? getCachedDoc(cacheSlug) : null;
+    const data = hit || (slug ? await getDocBySlug(slug) : await getDoc(docPath));
     if (seq !== loadSeq) return;
+
+    cacheDoc(data);
+    currentDocPath.value = data.path || docPath;
+
+    // 老链接（/doc/中文路径）：拿到短码后把地址栏换成短链。
+    // replace 不新增历史，返回键行为不变；query 原样保留，搜索定位不丢
+    if (!slug && data.slug) {
+      loadedKey = `s:${data.slug}`;
+      router.replace({ name: 'doc-slug', params: { slug: data.slug }, query: { ...route.query } });
+    }
+
     // 新视图首次挂载且命中缓存（如跨视图预加载后跳转）：直接显示，
     // 不等待最短时长，避免旧视图已卸载、这里却还在转圈的"空白+遮罩"空档
     if (hit && !doc.value) {
       doc.value = data;
       setDocTitle(data.title);
-      loading.value = false;
       return;
     }
     await minDelay;
@@ -49,7 +74,9 @@ async function load(path) {
   } catch (e) {
     if (seq !== loadSeq) return;
     console.error('加载文档失败', e);
+    loadedKey = '';
     doc.value = null;
+    currentDocPath.value = '';
     document.title = `404 - ${siteConfig.value.navbar.title}`;
   } finally {
     if (seq === loadSeq) {
@@ -65,9 +92,10 @@ function setDocTitle(title) {
   document.title = title ? `${title} - ${siteConfig.value.navbar.title}` : siteConfig.value.siteTitle;
 }
 
+// 短链与长路径两种入口统一走 load()，具体取哪种由路由参数决定
 watch(
-  () => route.params.docPath,
-  (p) => load(p),
+  () => [route.params.slug, route.params.docPath],
+  () => load(),
   { immediate: true }
 );
 
@@ -88,7 +116,10 @@ watch(
 // 上一篇/下一篇：先丝滑滚回顶部，真正滚到顶后再加载新文章
 // 用 rAF 手动动画而非依赖 scrollend/超时：长页面滚动耗时长也不会提前跳转
 let scrollRaf = 0;
-onBeforeUnmount(() => cancelAnimationFrame(scrollRaf));
+onBeforeUnmount(() => {
+  cancelAnimationFrame(scrollRaf);
+  currentDocPath.value = '';
+});
 
 function smoothScrollTop(done) {
   const startY = window.scrollY;
@@ -132,7 +163,11 @@ function goRel(p) {
     showRedirect.value = true;
     return;
   }
-  smoothScrollTop(() => router.push({ name: 'doc', params: { docPath: p.path } }));
+  // 上下篇优先用短码跳转，保持地址栏始终是短链；无短码（异常数据）时退回长路径
+  const target = p.slug
+    ? { name: 'doc-slug', params: { slug: p.slug } }
+    : { name: 'doc', params: { docPath: p.path } };
+  smoothScrollTop(() => router.push(target));
 }
 
 function onRedirectConfirm() {
@@ -143,6 +178,7 @@ function onRedirectConfirm() {
 // 密码校验通过：直接用解锁响应替换为正文（已在 API 层完成缓存与令牌持久化）
 function onUnlocked(data) {
   doc.value = data;
+  currentDocPath.value = data.path || currentDocPath.value;
   setDocTitle(data.title);
 }
 </script>
@@ -165,13 +201,16 @@ function onUnlocked(data) {
   <!-- 加密文档：先显示密码输入页，解锁后替换为正文 -->
   <PasswordGate
     v-else-if="doc && doc.locked"
-    :doc-path="route.params.docPath"
+    :doc-path="doc.path || route.params.docPath"
     :title="doc.title"
     @unlocked="onUnlocked"
   />
   <!-- 切换文档时旧文档保留在页面下方，新文档就绪后内容替换并渐显 -->
   <DocContent v-else-if="doc" :doc="doc" :highlight="hlQuery" :anchor="anchorIndex" @navigate="goRel" />
   <NotFoundView v-else-if="!doc && !loading" />
+
+  <!-- 文章分享：右下角悬浮，与昼夜切换按钮同组；加密文档阅读中不提供分享 -->
+  <ShareButton v-if="doc && !doc.locked" :title="doc.title" />
 
   <!-- 外链跳转确认弹窗 -->
   <RedirectConfirm v-model="showRedirect" :url="redirectUrl" @confirm="onRedirectConfirm" />

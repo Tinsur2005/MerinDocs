@@ -2,7 +2,7 @@ import { Router } from 'express';
 import path from 'node:path';
 import fs from 'node:fs/promises';
 import { NOTE_DIR } from '../config.js';
-import { scanTree, getFlatList, clearCache } from '../services/scanner.js';
+import { scanTree, getFlatList, clearCache, resolveSlug, getSlugForPath } from '../services/scanner.js';
 import { renderFile, clearRenderCache } from '../services/parser.js';
 import { searchNotes, clearSearchCache } from '../services/search.js';
 import { getSiteConfig } from '../services/siteConfig.js';
@@ -64,7 +64,16 @@ async function getNav(relPath) {
   const prev = idx > 0 ? flat[idx - 1] : null;
   const next = idx >= 0 && idx < flat.length - 1 ? flat[idx + 1] : null;
 
-  return { absPath, flat, idx, prev, next, category: relPath.split('/')[0] };
+  return {
+    absPath,
+    flat,
+    idx,
+    prev,
+    next,
+    category: relPath.split('/')[0],
+    relPath,
+    slug: await getSlugForPath(relPath),
+  };
 }
 
 /** 加载 md 文档并组装标题（PDF 不走渲染） */
@@ -77,7 +86,16 @@ async function loadDoc(relPath) {
 
 /** 锁定状态：只返回侧栏已可见的信息，不含 html/toc */
 function lockedPayload(d) {
-  return { kind: 'md', locked: true, title: d.title, category: d.category, prev: d.prev, next: d.next };
+  return {
+    kind: 'md',
+    locked: true,
+    title: d.title,
+    category: d.category,
+    path: d.relPath,
+    slug: d.slug,
+    prev: d.prev,
+    next: d.next,
+  };
 }
 
 /** 解锁后的完整响应；加密文档附带密码令牌供前端持久化 */
@@ -88,6 +106,8 @@ function fullPayload(d) {
     protected: Boolean(d.entry.password),
     title: d.title,
     category: d.category,
+    path: d.relPath,
+    slug: d.slug,
     html: d.entry.html,
     toc: d.entry.toc,
     prev: d.prev,
@@ -101,9 +121,16 @@ function fullPayload(d) {
 /** 文档内容：返回解析后的 HTML、目录、上下篇；加密文档需携带有效密码令牌 */
 router.get('/doc', async (req, res) => {
   try {
-    const relPath = req.query.path;
+    // 短链入口用 slug，老链接（历史分享 / 外部引用）继续用 path，两者都能取到同一篇文档
+    let relPath = typeof req.query.path === 'string' ? req.query.path : '';
+    if (!relPath && req.query.slug) {
+      relPath = await resolveSlug(String(req.query.slug));
+      if (!relPath) {
+        return res.status(404).json({ error: 'doc not found' });
+      }
+    }
     if (!relPath) {
-      return res.status(400).json({ error: 'missing path param' });
+      return res.status(400).json({ error: 'missing path or slug param' });
     }
 
     const nav = await getNav(relPath);
@@ -115,6 +142,8 @@ router.get('/doc', async (req, res) => {
         kind: 'pdf',
         title: path.basename(relPath, path.extname(relPath)),
         category: nav.category,
+        path: relPath,
+        slug: nav.slug,
         prev: nav.prev,
         next: nav.next,
         publishedAt,

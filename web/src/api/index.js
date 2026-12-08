@@ -4,45 +4,88 @@ const http = axios.create({ baseURL: '/' });
 
 export const getTree = () => http.get('/api/tree').then((r) => r.data);
 
-// 文档内容会话缓存：同一页面内重复打开同一篇文档时秒开（刷新页面会清空）
+// 文档内容会话缓存：以短码为键，同一页面内重复打开同一篇文档时秒开（刷新页面会清空）
 const docCache = new Map();
-export const getCachedDoc = (docPath) => docCache.get(docPath);
+export const getCachedDoc = (slug) => docCache.get(slug);
 
-// 加密文档的密码令牌：localStorage 持久化，按文档路径存储；
-// 笔记密码修改后服务端校验不过，前端会重新要求输入
+// 短码与真实路径的本地对照表：老链接（/doc/相对路径）据此换成短链请求，
+// 加密文档也能直接带上已保存的令牌，避免重新输密码
+const SLUG_MAP_KEY = 'merindocs_slug_by_path';
+const PATH_MAP_KEY = 'merindocs_path_by_slug';
+// 加密文档的密码令牌：按短码存储；笔记密码修改后服务端校验不过，前端会重新要求输入
 const TOKEN_STORE_KEY = 'merindocs_doc_tokens';
 
-function readTokens() {
+function readStore(key) {
   try {
-    return JSON.parse(localStorage.getItem(TOKEN_STORE_KEY)) || {};
+    return JSON.parse(localStorage.getItem(key)) || {};
   } catch {
     return {};
   }
 }
 
-function saveToken(docPath, token) {
-  const tokens = readTokens();
-  tokens[docPath] = token;
-  localStorage.setItem(TOKEN_STORE_KEY, JSON.stringify(tokens));
+function writeStore(key, value) {
+  try {
+    localStorage.setItem(key, JSON.stringify(value));
+  } catch {
+    /* 存储写入失败（隐私模式/额度满）不影响访问，只是下次要多一次请求 */
+  }
 }
 
-export const getDoc = (docPath) => {
-  const hit = docCache.get(docPath);
+export function slugOfPath(docPath) {
+  return readStore(SLUG_MAP_KEY)[docPath] || '';
+}
+
+export function pathOfSlug(slug) {
+  return readStore(PATH_MAP_KEY)[slug] || '';
+}
+
+/** 每次文档响应都回填 path <-> slug，老链接下次即可直接走短链 */
+export const cacheDoc = (data) => {
+  if (!data || !data.slug) return data;
+  if (data.path) {
+    const byPath = readStore(SLUG_MAP_KEY);
+    if (byPath[data.path] !== data.slug) {
+      byPath[data.path] = data.slug;
+      writeStore(SLUG_MAP_KEY, byPath);
+    }
+    const bySlug = readStore(PATH_MAP_KEY);
+    if (bySlug[data.slug] !== data.path) {
+      bySlug[data.slug] = data.path;
+      writeStore(PATH_MAP_KEY, bySlug);
+    }
+  }
+  // 锁定响应不入缓存：解锁后同一篇需要能拿到新内容
+  if (!data.locked) docCache.set(data.slug, data);
+  return data;
+};
+
+const fetchDoc = (params) => http.get('/api/doc', { params }).then((r) => r.data);
+
+export const getDocBySlug = (slug) => {
+  const hit = docCache.get(slug);
   if (hit) return Promise.resolve(hit);
-  const token = readTokens()[docPath] || '';
-  return http.get('/api/doc', { params: { path: docPath, token } }).then((r) => {
-    // 锁定响应不入缓存：解锁后同路径需能拿到新内容
-    if (!r.data.locked) docCache.set(docPath, r.data);
-    return r.data;
-  });
+  const tokens = readStore(TOKEN_STORE_KEY);
+  // 短码下没有令牌时回退查按路径保存的旧令牌：升级短链后加密笔记不用重新输密码
+  const token = tokens[slug] || tokens[pathOfSlug(slug)] || '';
+  return fetchDoc({ slug, token });
+};
+
+// 老链接入口：已知短码就走短链（能带令牌），否则退回按路径请求
+export const getDoc = (docPath) => {
+  const slug = slugOfPath(docPath);
+  if (slug) return getDocBySlug(slug);
+  return fetchDoc({ path: docPath });
 };
 
 // 提交密码解锁：成功后持久化令牌并写入会话缓存
 export const unlockDoc = (docPath, password) =>
   http.post('/api/unlock', { path: docPath, password }).then((r) => {
-    saveToken(docPath, r.data.token);
-    docCache.set(docPath, r.data);
-    return r.data;
+    if (r.data.slug) {
+      const tokens = readStore(TOKEN_STORE_KEY);
+      tokens[r.data.slug] = r.data.token;
+      writeStore(TOKEN_STORE_KEY, tokens);
+    }
+    return cacheDoc(r.data);
   });
 
 // 首页内容会话缓存：与文档缓存同理，跨视图切回首页时命中即秒开（刷新页面会清空）

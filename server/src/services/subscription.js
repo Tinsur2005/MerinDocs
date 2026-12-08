@@ -107,6 +107,7 @@ async function readDocMeta(file) {
 
   const meta = {
     path: file.path,
+    slug: file.slug || null,
     title,
     category: file.category || categoryPath[0] || '',
     categoryPath,

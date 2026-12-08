@@ -54,6 +54,7 @@ function clearSearch() {
 function pickResult(r) {
   emit('select', {
     path: r.path,
+    slug: r.slug,
     name: r.title,
     redirect: r.redirect,
     anchor: r.anchor ?? null,

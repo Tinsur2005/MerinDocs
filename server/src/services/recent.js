@@ -109,6 +109,7 @@ export async function getRecentDocs(limit = 5) {
 
     items.push({
       path: f.path,
+      slug: f.slug,
       name: f.name,
       category: f.category,
       kind: f.kind,

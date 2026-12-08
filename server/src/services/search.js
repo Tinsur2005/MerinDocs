@@ -257,6 +257,10 @@ export async function searchNotes(query) {
     });
   }
 
+  // 短链：命中项统一补上短码，前端可直接拼出 /p/xxx 链接
+  const slugByPath = new Map(list.map((f) => [f.path, f.slug]));
+  for (const r of results) r.slug = slugByPath.get(r.path) || null;
+
   results.sort(
     (a, b) =>
       Number(b.titleHit) - Number(a.titleHit) ||
