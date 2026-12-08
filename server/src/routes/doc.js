@@ -11,6 +11,7 @@ import { getLockRemaining, recordFailure, resetFailures } from '../services/rate
 import { hashPassword, verifyPassword } from '../utils/protect.js';
 import { getTimestamps, clearTimestampCache } from '../utils/timestamps.js';
 import { clearSubscriptionCache } from '../services/subscription.js';
+import { clearSeoCache } from '../services/seo.js';
 
 const router = Router();
 
@@ -250,6 +251,7 @@ router.post('/refresh', (req, res) => {
   clearSearchCache();
   clearTimestampCache();
   clearSubscriptionCache();
+  clearSeoCache();
   res.json({ ok: true });
 });
 

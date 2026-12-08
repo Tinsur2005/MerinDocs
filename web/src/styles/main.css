@@ -1322,12 +1322,20 @@ body {
   cursor: pointer;
   box-shadow: 0 4px 14px rgba(0, 0, 0, 0.18);
   z-index: 90;
-  transition: transform 0.15s, box-shadow 0.2s, background 0.2s, color 0.2s;
+  transition: transform 0.18s cubic-bezier(0.2, 0.8, 0.3, 1), box-shadow 0.25s,
+    background 0.25s, color 0.25s, border-color 0.25s;
 }
 
 .share-toggle:hover {
   transform: translateY(-2px);
   box-shadow: 0 6px 18px rgba(0, 0, 0, 0.25);
+}
+
+/* 按下：轻微内收，给点击一个确定的触感 */
+.share-toggle:active {
+  transform: translateY(0) scale(0.92);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.16);
+  transition-duration: 0.1s;
 }
 
 /* 复制成功：图标切对勾并短暂用主题色高亮 */
@@ -1336,9 +1344,79 @@ body {
   border-color: var(--color-primary);
 }
 
+/* 成功光环：从按钮边缘向外扩散一圈同色描边，扩到 1.55 倍后淡出 */
+.share-toggle::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  border: 2px solid var(--color-primary);
+  opacity: 0;
+  pointer-events: none;
+}
+
+.share-toggle.is-copied::after {
+  animation: share-ring 0.62s ease-out forwards;
+}
+
+@keyframes share-ring {
+  from {
+    transform: scale(0.86);
+    opacity: 0.55;
+  }
+  to {
+    transform: scale(1.55);
+    opacity: 0;
+  }
+}
+
 .share-toggle svg {
   width: 22px;
   height: 22px;
+  /* 两个图标切换时淡入，避免硬切 */
+  animation: share-icon-fade 0.22s ease-out both;
+}
+
+.share-toggle.is-copied svg {
+  animation: share-icon-fade 0.22s ease-out both,
+    share-check-pop 0.5s cubic-bezier(0.34, 1.56, 0.64, 1) both;
+}
+
+@keyframes share-icon-fade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+/* 回弹式放大：0.5 → 1.12 → 1，带一点弹性但不夸张 */
+@keyframes share-check-pop {
+  0% {
+    transform: scale(0.5);
+  }
+  55% {
+    transform: scale(1.12);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+/* 系统开启「减少动态效果」：去掉位移、光环与回弹，只保留颜色变化 */
+@media (prefers-reduced-motion: reduce) {
+  .share-toggle,
+  .share-toggle svg,
+  .share-toggle::after {
+    animation: none;
+    transition: color 0.2s, border-color 0.2s;
+  }
+
+  .share-toggle:hover,
+  .share-toggle:active {
+    transform: none;
+  }
 }
 
 /* 主题切换圆形扩散（View Transitions）：新页面快照从按钮处圆形揭开，旧页面保持到被盖住 */

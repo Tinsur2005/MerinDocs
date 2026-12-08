@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { NOTE_DIR, PORT } from './config.js';
 import docRouter from './routes/doc.js';
 import subscribeRouter from './routes/subscribe.js';
-import { getSiteConfig } from './services/siteConfig.js';
+import { buildPageMeta, buildSitemap, buildRobots } from './services/seo.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const app = express();
@@ -31,13 +31,31 @@ app.use(
 app.use('/api/subscribe', subscribeRouter);
 app.use('/api', docRouter);
 
+// 搜索引擎入口：sitemap 由后端现算（带 10 分钟缓存），robots 只挡接口路径
+app.get('/sitemap.xml', async (req, res) => {
+  try {
+    const base = `${req.protocol}://${req.get('host')}`;
+    res
+      .type('application/xml')
+      .set('Cache-Control', 'public, max-age=600')
+      .send(await buildSitemap(base));
+  } catch (e) {
+    res.status(500).type('text/plain').send(e.message);
+  }
+});
+
+app.get('/robots.txt', (req, res) => {
+  const base = `${req.protocol}://${req.get('host')}`;
+  res.type('text/plain').set('Cache-Control', 'public, max-age=600').send(buildRobots(base));
+});
+
 // 生产模式：托管前端构建产物（web/dist），单端口运行
 const WEB_DIST = path.resolve(__dirname, '..', '..', 'web', 'dist');
 const INDEX_HTML = path.join(WEB_DIST, 'index.html');
 
-// 首屏 title 服务端注入：index.html 里的标题是写死的默认值，若交给前端等
-// /api/site-config 返回后再改，标签页会先闪一下默认标题。这里在返回 HTML
-// 前就把 <title> 替换成 site.config.json 里的 siteTitle，浏览器首帧即正确。
+// 首屏注入：index.html 的 head 是静态模板，若交给前端等 /api/site-config 返回后再改，
+// 标签页会先闪默认标题、抓取器也只会看到空壳。这里在返回 HTML 前就按请求路径
+// 注入 <title> 与分享卡片（og / canonical），浏览器首帧与社交平台抓取都拿到正确内容。
 let htmlTemplate = null;
 let htmlTemplateMtime = 0;
 
@@ -46,24 +64,31 @@ function escapeHtml(str) {
   return String(str).replace(/[&<>"']/g, (c) => map[c]);
 }
 
-async function renderIndexHtml() {
+/**
+ * 返回注入过标题与分享卡片的 HTML。
+ * routePath 决定注入哪篇文档的 og:title / og:description / og:image / canonical，
+ * 抓取器（搜索引擎、微信、飞书）拿到的就是带内容的 head，而不是空壳 SPA。
+ */
+async function renderIndexHtml(routePath, base) {
   // 模板按 mtime 缓存，前端重新构建后自动失效
   const stat = await fs.promises.stat(INDEX_HTML);
   if (!htmlTemplate || htmlTemplateMtime !== stat.mtimeMs) {
     htmlTemplate = await fs.promises.readFile(INDEX_HTML, 'utf-8');
     htmlTemplateMtime = stat.mtimeMs;
   }
-  const cfg = await getSiteConfig();
-  const title = typeof cfg.siteTitle === 'string' ? cfg.siteTitle.trim() : '';
-  if (!title) return htmlTemplate;
-  return htmlTemplate.replace(/<title>[^<]*<\/title>/, `<title>${escapeHtml(title)}</title>`);
+
+  const meta = await buildPageMeta({ routePath, base });
+  let html = htmlTemplate.replace(/<title>[^<]*<\/title>/, `<title>${escapeHtml(meta.title)}</title>`);
+  if (meta.tags) html = html.replace('</head>', `${meta.tags}\n  </head>`);
+  return html;
 }
 
 if (fs.existsSync(INDEX_HTML)) {
   // 统一出口：返回注入 title 后的 HTML；配置改完刷新即生效，HTML 不能被缓存住
   const sendIndexHtml = async (req, res) => {
     try {
-      res.set('Cache-Control', 'no-cache').type('html').send(await renderIndexHtml());
+      const base = `${req.protocol}://${req.get('host')}`;
+      res.set('Cache-Control', 'no-cache').type('html').send(await renderIndexHtml(req.path, base));
     } catch (e) {
       console.error('[MerinDocs] 渲染 index.html 失败：', e.message);
       res.sendFile(INDEX_HTML);
