@@ -66,13 +66,10 @@ export async function getTimestamps(relPath, absPath) {
   return value;
 }
 
-/** 清空时间缓存（配合 /api/refresh） */
+/** 清空时间缓存（配合 /api/refresh）；发布时间缓存按 mtime 校验，文件没改就仍有效，故不清 */
 export function clearTimestampCache() {
   cache.clear();
-  pubCache.clear();
 }
-
-// 发布时间缓存：绝对路径 -> { mtimeMs, publishedAt }（见文件顶部声明）
 
 /**
  * 首次加入仓库的时间（发布时间）。

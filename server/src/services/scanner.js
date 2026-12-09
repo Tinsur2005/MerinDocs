@@ -3,6 +3,7 @@ import path from 'node:path';
 import { NOTE_DIR, CATEGORY_ORDER } from '../config.js';
 import { parseFileName } from '../utils/path.js';
 import { assignSlugs, isValidSlug } from '../utils/slug.js';
+import { getPublishedAt } from '../utils/timestamps.js';
 
 let cache = null;
 // 短码索引：slug -> 相对路径；以及反查表 path -> slug（随目录扫描一起重建）
@@ -20,9 +21,76 @@ let slugByPath = null;
 export async function scanTree() {
   if (cache) return cache;
   const categories = await scanDir(NOTE_DIR, '', 0);
+  await sortFilesByPublished(categories);
   buildSlugIndex(categories);
   cache = categories;
   return categories;
+}
+
+/**
+ * 文件夹内的文档排序：先按文件名数字前缀（有编号的整体排在前面、按编号从小到大），
+ * 编号相同的再按发布时间升序——最晚发布的排在最后面，与更新时间无关。
+ * 文件夹之间的顺序（数字前缀 / 分类顺序）完全不动。
+ */
+async function sortFilesByPublished(nodes) {
+  const files = [];
+  const collect = (list) => {
+    for (const n of list) {
+      if (n.type === 'file') files.push(n);
+      else if (n.children) collect(n.children);
+    }
+  };
+  collect(nodes);
+  if (!files.length) return;
+
+  // 只有"同一个文件夹内编号重复"的文件需要拿发布时间定序，编号唯一的直接按编号排即可
+  const needTime = [];
+  const collectGroups = (list) => {
+    const groups = new Map();
+    for (const n of list) {
+      if (n.type !== 'file') continue;
+      if (!groups.has(n.order)) groups.set(n.order, []);
+      groups.get(n.order).push(n);
+    }
+    for (const g of groups.values()) if (g.length > 1) needTime.push(...g);
+    for (const n of list) if (n.children) collectGroups(n.children);
+  };
+  collectGroups(nodes);
+
+  const dates = new Map();
+  if (needTime.length) {
+    const CONCURRENCY = 12;
+    let cursor = 0;
+    const worker = async () => {
+      while (cursor < needTime.length) {
+        const node = needTime[cursor++];
+        try {
+          dates.set(node.path, await getPublishedAt(node.path, path.join(NOTE_DIR, node.path)));
+        } catch {
+          dates.set(node.path, null);
+        }
+      }
+    };
+    await Promise.all(Array.from({ length: Math.min(CONCURRENCY, needTime.length) }, worker));
+  }
+
+  const timeOf = (node) => {
+    const v = dates.get(node.path);
+    const t = v ? new Date(v).getTime() : NaN;
+    return Number.isNaN(t) ? Number.MAX_SAFE_INTEGER : t;
+  };
+
+  const apply = (list) => {
+    for (const n of list) if (n.children) apply(n.children);
+    const fileNodes = list.filter((n) => n.type === 'file');
+    if (fileNodes.length < 2) return;
+    // sort 本身稳定：编号与发布时间都相同的文档保持原来的文件名顺序
+    fileNodes.sort((a, b) => a.order - b.order || timeOf(a) - timeOf(b));
+    const dirNodes = list.filter((n) => n.type === 'dir');
+    list.length = 0;
+    list.push(...dirNodes, ...fileNodes);
+  };
+  apply(nodes);
 }
 
 /**

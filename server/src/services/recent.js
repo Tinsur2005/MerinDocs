@@ -4,6 +4,7 @@ import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { NOTE_DIR } from '../config.js';
 import { getFlatList } from './scanner.js';
+import { getPublishedAt } from '../utils/timestamps.js';
 
 const pExecFile = promisify(execFile);
 
@@ -15,11 +16,9 @@ const pExecFile = promisify(execFile);
  */
 const CACHE_TTL_MS = 60 * 1000;
 const CANDIDATES = 12;
-const GIT_TIMEOUT_MS = 4000;
 const CONCURRENCY = 6;
 
 let cache = { at: 0, items: [] };
-const pubCache = new Map();
 
 /** 解析 `git log --format=%x01%aI --name-status`，每个路径最近一次改动时间 */
 function parseTouched(stdout) {
@@ -61,43 +60,6 @@ async function readTouchedDates() {
 function toIso(value) {
   const d = new Date(value);
   return Number.isNaN(d.getTime()) ? null : d.toISOString();
-}
-
-/** 首次加入仓库时间：--follow 沿着改名历史追到最初那次提交 */
-async function readPublishedAt(relPath, absPath, mtimeMs) {
-  const cached = pubCache.get(absPath);
-  if (cached && cached.mtimeMs === mtimeMs) return cached.publishedAt;
-
-  const relPosix = relPath.split(path.sep).join('/');
-  let publishedAt = null;
-  try {
-    const { stdout } = await pExecFile(
-      'git',
-      [
-        '-C',
-        NOTE_DIR,
-        '-c',
-        'core.quotepath=false',
-        'log',
-        '--diff-filter=A',
-        '--follow',
-        '-n',
-        '1',
-        '--format=%aI',
-        '--',
-        relPosix,
-      ],
-      { timeout: GIT_TIMEOUT_MS, windowsHide: true }
-    );
-    const line = stdout.trim().split(/\r?\n/).filter(Boolean).pop();
-    publishedAt = line ? toIso(line) : null;
-  } catch {
-    publishedAt = null;
-  }
-
-  if (!publishedAt) publishedAt = toIso(mtimeMs);
-  pubCache.set(absPath, { mtimeMs, publishedAt });
-  return publishedAt;
 }
 
 /** 按北京时间取日期，用来判断发布与更新是否同一天 */
@@ -160,7 +122,7 @@ export async function getRecentDocs(limit = 5) {
     .slice(0, CANDIDATES);
 
   const items = await mapLimit(candidates, CONCURRENCY, async (c) => {
-    const publishedAt = await readPublishedAt(c.f.path, path.join(NOTE_DIR, c.f.path), c.mtimeMs);
+    const publishedAt = await getPublishedAt(c.f.path, path.join(NOTE_DIR, c.f.path));
     if (!publishedAt || !c.updatedAt) return null;
     return {
       path: c.f.path,
