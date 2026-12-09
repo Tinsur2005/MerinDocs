@@ -32,7 +32,12 @@ function onFrameLoad() {
       </span>
     </div>
 
-    <DocMeta class="pdf-meta" :published-at="doc.publishedAt" :updated-at="doc.updatedAt" />
+    <DocMeta
+      class="pdf-meta"
+      :published-at="doc.publishedAt"
+      :updated-at="doc.updatedAt"
+      :author="doc.author"
+    />
 
     <div class="pdf-frame-wrap">
       <iframe

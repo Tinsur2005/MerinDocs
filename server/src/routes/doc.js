@@ -115,6 +115,7 @@ function fullPayload(d) {
     next: d.next,
     publishedAt: d.entry.publishedAt,
     updatedAt: d.entry.updatedAt,
+    author: d.entry.author || null,
     token: d.entry.password ? hashPassword(d.entry.password) : undefined,
   };
 }
@@ -138,7 +139,7 @@ router.get('/doc', async (req, res) => {
 
     // PDF：不渲染，返回预览地址与上下篇（无密码/TOC），但同样带发布/更新时间
     if (/\.pdf$/i.test(relPath)) {
-      const { publishedAt, updatedAt } = await getTimestamps(relPath, nav.absPath);
+      const { publishedAt, updatedAt, author } = await getTimestamps(relPath, nav.absPath);
       return res.json({
         kind: 'pdf',
         title: path.basename(relPath, path.extname(relPath)),
@@ -149,6 +150,7 @@ router.get('/doc', async (req, res) => {
         next: nav.next,
         publishedAt,
         updatedAt,
+        author: author || null,
         url: `/api/pdf?path=${encodeURIComponent(relPath)}`,
       });
     }

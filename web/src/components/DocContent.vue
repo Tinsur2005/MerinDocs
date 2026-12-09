@@ -819,7 +819,7 @@ onBeforeUnmount(() => {
         @dblclick="resetDocWidth"
       ></button>
       <!-- 发布/更新时间信息条 -->
-      <DocMeta :published-at="doc.publishedAt" :updated-at="doc.updatedAt" />
+      <DocMeta :published-at="doc.publishedAt" :updated-at="doc.updatedAt" :author="doc.author" />
       <!-- 加密文档提示条：仅解锁后的加密文档显示，可关闭 -->
       <div v-if="doc.protected && showProtectedNotice" class="protected-notice" role="note">
         <svg class="protected-notice-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">

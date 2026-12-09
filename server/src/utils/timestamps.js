@@ -21,17 +21,20 @@ function toIso(value) {
   return Number.isNaN(d.getTime()) ? null : d.toISOString();
 }
 
-async function gitDate(args, pick) {
+/** 读一次 git log，返回该提交的时间与作者名（格式串里日期和作者用制表符分隔） */
+async function gitMeta(args, pick) {
   const { stdout } = await pExecFile('git', ['-C', NOTE_DIR, ...args], {
     timeout: 4000,
     windowsHide: true,
   });
   const lines = stdout.trim().split(/\r?\n/).filter(Boolean);
   const line = lines.length ? pick(lines) : '';
-  return line ? toIso(line) : null;
+  if (!line) return { date: null, author: null };
+  const [rawDate, rawAuthor] = line.split('\t');
+  return { date: toIso(rawDate), author: (rawAuthor || '').trim() || null };
 }
 
-/** 取笔记的发布时间/更新时间（ISO 字符串） */
+/** 取笔记的发布时间/更新时间（ISO 字符串）与发布人（首次提交的作者） */
 export async function getTimestamps(relPath, absPath) {
   const stat = await fs.stat(absPath);
   const cached = cache.get(absPath);
@@ -40,17 +43,25 @@ export async function getTimestamps(relPath, absPath) {
   const relPosix = relPath.split(path.sep).join('/');
   let publishedAt = null;
   let updatedAt = null;
+  let author = null;
   try {
     const [added, latest] = await Promise.allSettled([
       // --follow 覆盖文件改名前的历史；取最早一条（文件加入仓库的提交）
-      gitDate(
-        ['log', '--diff-filter=A', '--follow', '-n', '1', '--format=%aI', '--', relPosix],
+      gitMeta(
+        ['log', '--diff-filter=A', '--follow', '-n', '1', '--format=%aI%x09%an', '--', relPosix],
         (lines) => lines[lines.length - 1]
       ),
-      gitDate(['log', '-1', '--format=%aI', '--', relPosix], (lines) => lines[0]),
+      gitMeta(['log', '-1', '--format=%aI%x09%an', '--', relPosix], (lines) => lines[0]),
     ]);
-    if (added.status === 'fulfilled') publishedAt = added.value;
-    if (latest.status === 'fulfilled') updatedAt = latest.value;
+    if (added.status === 'fulfilled') {
+      publishedAt = added.value.date;
+      author = added.value.author;
+    }
+    if (latest.status === 'fulfilled') {
+      updatedAt = latest.value.date;
+      // 没查到首次提交的作者（比如文件是后来才入库的）就用最近一次提交的作者
+      if (!author) author = latest.value.author;
+    }
   } catch {
     // git 不可用时走文件时间回退
   }
@@ -61,7 +72,7 @@ export async function getTimestamps(relPath, absPath) {
   }
   if (!updatedAt) updatedAt = toIso(stat.mtime);
 
-  const value = { publishedAt, updatedAt };
+  const value = { publishedAt, updatedAt, author };
   cache.set(absPath, { mtimeMs: stat.mtimeMs, value });
   return value;
 }

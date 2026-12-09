@@ -1842,6 +1842,12 @@ body {
   transform: translateY(-50%);
 }
 
+/* 发布人：贴在这一行的最右边，和左边的发布时间形成两端对齐 */
+.doc-meta-author {
+  margin-left: auto;
+  color: var(--color-text-secondary);
+}
+
 .pdf-meta {
   margin: 0 0 14px;
 }
@@ -1855,6 +1861,10 @@ body {
 
   .doc-meta-updated::before {
     display: none;
+  }
+
+  .doc-meta-author {
+    margin-left: 0;
   }
 }
 
