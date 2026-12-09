@@ -123,7 +123,8 @@ md.renderer.rules.image = (tokens, idx, options, env) => {
 
   // relToNote 形如 "assets/1-Java介绍/xxx.png"，挂载点为 /assets -> note/assets
   const newSrc = '/' + toUrlPath(relToNote);
-  return `<img src="${newSrc}" alt="${md.utils.escapeHtml(alt)}">`;
+  // 懒加载：屏幕外的图不急着下载；解码放到后台线程，滚动时不卡
+  return `<img src="${newSrc}" alt="${md.utils.escapeHtml(alt)}" loading="lazy" decoding="async">`;
 };
 
 // 自定义标题渲染：为标题生成 id，并收集到 env.toc 用于右侧目录
@@ -196,4 +197,23 @@ export async function renderFile(absPath) {
 /** 清空渲染缓存（笔记更新后配合目录扫描缓存一起清） */
 export function clearRenderCache() {
   renderCache.clear();
+}
+
+/**
+ * 只取正文一级标题，不渲染整篇：列表类场景（最近动态）用它显示，
+ * 比文件名（去掉数字前缀的 .md 名）更贴近读者看到的标题。
+ * 已在渲染缓存里就直接复用，文件变了（mtime 不符）再读一次。
+ */
+export async function readDocTitle(absPath) {
+  try {
+    const stat = await fs.stat(absPath);
+    const cached = renderCache.get(absPath);
+    if (cached && cached.mtimeMs === stat.mtimeMs) return cached.title || '';
+    const raw = await fs.readFile(absPath, 'utf-8');
+    const { body } = extractPassword(raw);
+    const m = body.match(/^#\s+(.+)$/m);
+    return m ? m[1].trim() : '';
+  } catch {
+    return '';
+  }
 }

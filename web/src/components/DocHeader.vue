@@ -1,5 +1,5 @@
 <script setup>
-import { ref, onMounted, onBeforeUnmount } from 'vue';
+import { ref, onMounted, onBeforeUnmount, watch, nextTick } from 'vue';
 import { useRoute } from 'vue-router';
 import { siteConfig } from '../siteConfig';
 import { showToast } from '../toast';
@@ -33,27 +33,59 @@ const menuBtnRef = ref(null);
 const dropRef = ref(null);
 
 function measure() {
-  if (!headerRef.value || !brandRef.value || !probeRef.value) return;
+  const header = headerRef.value;
+  const brand = brandRef.value;
+  const probe = probeRef.value;
+  if (!header || !brand || !probe) return;
+
+  const cs = getComputedStyle(header);
+  const pad = (parseFloat(cs.paddingLeft) || 0) + (parseFloat(cs.paddingRight) || 0);
+  const navGap = parseFloat(getComputedStyle(navRef.value).columnGap) || 0;
   const mb = menuBtnRef.value;
   const menuW = mb && mb.offsetWidth > 0 ? mb.offsetWidth + 12 : 0;
-  const padding = 48;
-  // 探针始终渲染两个按钮，无论当前是否折叠，宽度都代表「完整展开」所需
-  const need = brandRef.value.offsetWidth + probeRef.value.offsetWidth + menuW + padding;
-  compact.value = need > headerRef.value.clientWidth;
+
+  // 探针整块是"收缩适应"宽度，中文会被逐字换行压得很窄；逐个按钮取宽才是完整展开所需
+  let need = brand.getBoundingClientRect().width + menuW + pad + 4;
+  const kids = probe.children;
+  for (let i = 0; i < kids.length; i++) {
+    need += kids[i].getBoundingClientRect().width;
+    if (i) need += navGap;
+  }
+
+  compact.value = need > header.clientWidth;
 }
 
 function onDocClick(e) {
   if (dropRef.value && !dropRef.value.contains(e.target)) dropOpen.value = false;
 }
 
+let ro = null;
+
 onMounted(() => {
   measure();
   window.addEventListener('resize', measure);
   document.addEventListener('click', onDocClick);
+  // 字体加载完、地址栏收放、旋转屏幕都会改变可用宽度，交给 ResizeObserver 兜底
+  if (typeof ResizeObserver !== 'undefined' && headerRef.value) {
+    ro = new ResizeObserver(() => measure());
+    ro.observe(headerRef.value);
+  }
 });
+
+// 导航按钮文案来自站点配置（异步加载），变了要重新量一次
+watch(
+  () => siteConfig.value.navbar.buttons,
+  () => nextTick(measure),
+  { deep: true, flush: 'post' }
+);
+
 onBeforeUnmount(() => {
   window.removeEventListener('resize', measure);
   document.removeEventListener('click', onDocClick);
+  if (ro) {
+    ro.disconnect();
+    ro = null;
+  }
 });
 </script>
 

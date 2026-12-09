@@ -4,12 +4,15 @@ import TocNode from './TocNode.vue';
 import RedirectConfirm from './RedirectConfirm.vue';
 import DocMeta from './DocMeta.vue';
 import { showToast } from '../toast';
-import { readPos, savePos } from '../readingPos';
+import { readPos, savePos, clearPos } from '../readingPos';
+import { isProgrammaticScroll, markProgrammaticScroll } from '../scrollIntent';
+import { pageScrollTop, pageScrollRange, scrollPageTo, onPageScroll } from '../pageScroll';
 
 const props = defineProps({
   doc: { type: Object, default: null },
   highlight: { type: String, default: '' }, // 搜索结果关键词（空格分隔），用于正文高亮
   anchor: { type: Number, default: null }, // 命中小节序号（toc-{n}），用于滚动定位
+  resume: { type: Boolean, default: false }, // 是否允许还原阅读位置（只在页面刚打开时为 true）
 });
 const emit = defineEmits(['navigate']);
 
@@ -128,9 +131,10 @@ onBeforeUnmount(() => {
 });
 
 // ---- 阅读位置记忆：按文档短码记录滚动位置，下次进入自动落回原处 ----
-const POS_MIN_Y = 200; // 滚动不到这个距离就视为"还在顶部"，不覆盖已有记录
+const POS_MIN_Y = 200; // 滚动不到这个距离就不写位置，免得下次进来只跳几十像素
+const POS_TOP_EPS = 4; // 视作"已经在顶部"的容差
 const POS_LINE = 90; // 判定"读到哪一节"的参考线，与目录高亮阈值保持一致
-const POS_SUPPRESS_MS = 320; // 切文档后短暂屏蔽记录，避免把归零后的滚动写进新文档
+const POS_SUPPRESS_MS = 600; // 切文档后短暂屏蔽记录，避免把归零后的滚动写进新文档
 const POS_MIN_JUMP = 120; // 与上次位置相差太小时不跳，省得页面抖一下
 
 const resumeHint = ref(false);
@@ -139,6 +143,12 @@ let posTimer = 0;
 let posSuppressUntil = 0;
 let hintTimer = 0;
 let hintAt = 0;
+// 本篇是否由用户真正滚动过：换文档时正文变短，浏览器会把 scrollY 夹到新正文底部，
+// 这类被动位移不是阅读进度，绝不能记成这篇的位置
+let userScrolled = false;
+// 滚动监听的注销函数（页面可能是视口在滚，也可能是 body 在滚）
+let offActiveScroll = null;
+let offSaveScroll = null;
 
 /** 用短码做键：长链 / 短链进来的是同一篇，刷新、换设备都落在同一条记录上 */
 function currentPosKey() {
@@ -148,7 +158,43 @@ function currentPosKey() {
 }
 
 function scrollRange() {
-  return Math.max(0, document.documentElement.scrollHeight - window.innerHeight);
+  return pageScrollRange();
+}
+
+// ---- 归顶守卫：切换文档后的一小段时间内反复把页面压到顶部 ----
+// 正文替换、代码块重排、图片占位撑开都会在归顶之后继续改变文档高度，
+// 单次 scrollTo 很容易被这些后续布局再顶回去，所以这里盯住一小段时间，直到用户自己动手滚动
+let topGuardToken = 0;
+let topGuardTimer = 0;
+
+function scrollTopNow() {
+  scrollPageTo(0);
+  // 双保险：不管当前是视口还是 body 在滚，都把两边归零
+  window.scrollTo(0, 0);
+  document.documentElement.scrollTop = 0;
+  document.body.scrollTop = 0;
+}
+
+/** 归顶并压住 holdMs 毫秒；随后的位置还原 / 搜索定位要先 cancelTopGuard() */
+function holdScrollTop(holdMs = 500) {
+  const token = ++topGuardToken;
+  clearTimeout(topGuardTimer);
+  scrollTopNow();
+  const until = performance.now() + holdMs;
+  const tick = () => {
+    if (token !== topGuardToken) return;
+    if (performance.now() > until) return;
+    if (pageScrollTop() > 0) scrollTopNow();
+    topGuardTimer = setTimeout(tick, 50);
+  };
+  topGuardTimer = setTimeout(tick, 50);
+}
+
+/** 取消归顶守卫：任何"要离开顶部"的滚动前都必须调用 */
+function cancelTopGuard() {
+  topGuardToken += 1;
+  clearTimeout(topGuardTimer);
+  topGuardTimer = 0;
 }
 
 /**
@@ -171,11 +217,19 @@ function headingAbove(y) {
 }
 
 function saveNow() {
-  if (!posKey || Date.now() < posSuppressUntil) return;
-  const y = window.scrollY;
+  if (!posKey) return;
+  // 用户没真正滚过这篇，就没有可记的阅读进度
+  if (!userScrolled) return;
+  if (isProgrammaticScroll()) return;
+  const y = pageScrollTop();
   const max = scrollRange();
-  // 基本还在顶部就不覆盖旧记录：从上一篇"滚回顶部再翻页"是导航动作，不该把读到的进度抹掉
-  if (y < POS_MIN_Y || max <= 0) return;
+  if (max <= 0) return;
+  // 用户自己滚回了顶部：把这篇的记录删掉，下次进来就该从头看
+  if (y <= POS_TOP_EPS) {
+    clearPos(posKey);
+    return;
+  }
+  if (y < POS_MIN_Y) return;
   const anchor = headingAbove(y);
   savePos(posKey, {
     y: Math.round(y),
@@ -195,9 +249,19 @@ function scheduleSave() {
   }, 400);
 }
 
+/** 上/下篇：先把当前的阅读进度落盘，再交给父组件归顶、跳转 */
+function onNavClick(target) {
+  saveNow();
+  emit('navigate', target);
+}
+
 function onScrollSave() {
   // 用户自己滚动就收起提示：程序化滚动（回位、还原位置）都发生在提示出现后的短时间内，不会误关
   if (resumeHint.value && Date.now() - hintAt > 500) hideResumeHint();
+  // 代码驱动的滚动（归顶、还原位置、内容替换后的自动夹位）都不算阅读进度
+  if (isProgrammaticScroll()) return;
+  if (Date.now() < posSuppressUntil) return;
+  userScrolled = true;
   scheduleSave();
 }
 
@@ -219,12 +283,13 @@ function hideResumeHint() {
 
 function backToTop() {
   hideResumeHint();
-  window.scrollTo({ top: 0, behavior: 'smooth' });
+  scrollPageTo(0, true);
 }
 
 /** 落回上次位置；返回是否真的跳了（跳了才弹提示） */
 function restorePos() {
   if (!posKey) return false;
+  cancelTopGuard();
   const pos = readPos(posKey);
   if (!pos) return false;
   const max = scrollRange();
@@ -234,7 +299,7 @@ function restorePos() {
   const anchorEl = pos.id ? document.getElementById(pos.id) : null;
   if (anchorEl) {
     // 按标题定位：窗口宽度、字号变化后仍落在同一段内容上
-    target = anchorEl.getBoundingClientRect().top + window.scrollY + (pos.off || 0);
+    target = anchorEl.getBoundingClientRect().top + pageScrollTop() + (pos.off || 0);
   } else if (typeof pos.r === 'number') {
     // 标题对不上（笔记改过结构）就退回全文比例
     target = pos.r * max;
@@ -242,9 +307,11 @@ function restorePos() {
   if (target == null) return false;
 
   target = Math.max(0, Math.min(target, max));
-  if (Math.abs(window.scrollY - target) < POS_MIN_JUMP) return false;
+  if (Math.abs(pageScrollTop() - target) < POS_MIN_JUMP) return false;
 
-  window.scrollTo({ top: target });
+  // 这一跳是代码定位，别当成用户读到了这个位置
+  markProgrammaticScroll(600);
+  scrollPageTo(target);
   showResumeHint();
   return true;
 }
@@ -332,8 +399,9 @@ const scale = ref(1);
 function scrollToHeading(id) {
   const el = document.getElementById(id);
   if (el) {
-    const top = el.getBoundingClientRect().top + window.scrollY - 70;
-    window.scrollTo({ top, behavior: 'smooth' });
+    cancelTopGuard();
+    const top = el.getBoundingClientRect().top + pageScrollTop() - 70;
+    scrollPageTo(top, true);
   }
 }
 
@@ -358,16 +426,95 @@ function onKey(e) {
   if (e.key === 'Escape') closeLightbox();
 }
 
+// ---- 正文图片：灯箱 + 懒加载骨架 ----
+// 图片在屏幕外时由浏览器延后下载；接近视口才铺一块骨架，加载完淡入，失败给提示。
+// 骨架只在快滚到跟前时出现（提前 300px），避免整页提前铺满灰块。
+let imgObserver = null;
+
+function imageObserver() {
+  if (imgObserver) return imgObserver;
+  imgObserver = new IntersectionObserver(
+    (entries) => {
+      for (const entry of entries) {
+        if (!entry.isIntersecting) continue;
+        const img = entry.target;
+        imgObserver?.unobserve(img);
+        const frame = img.parentElement;
+        if (!frame || !frame.classList.contains('img-frame')) continue;
+        if (img.complete && img.naturalWidth > 0) {
+          frame.classList.add('is-loaded');
+          continue;
+        }
+        // 稍等一帧再显示骨架：刚进视口就加载完的小图不会闪一下灰块
+        setTimeout(() => {
+          if (!img.complete && frame.isConnected && !frame.classList.contains('is-error')) {
+            frame.classList.add('is-loading');
+          }
+        }, 120);
+      }
+    },
+    { rootMargin: '300px 0px' }
+  );
+  return imgObserver;
+}
+
+function resetImageObserver() {
+  if (imgObserver) {
+    imgObserver.disconnect();
+    imgObserver = null;
+  }
+}
+
+function markImageError(frame) {
+  frame.classList.remove('is-loading', 'is-loaded');
+  frame.classList.add('is-error');
+  if (!frame.querySelector('.img-error-text')) {
+    const tip = document.createElement('span');
+    tip.className = 'img-error-text';
+    tip.textContent = '图片加载失败';
+    frame.appendChild(tip);
+  }
+}
+
+/** 包一层占位框：图片本身淡入，框负责骨架/失败态，不改变原有居中与间距 */
+function wrapImage(img) {
+  if (img.parentElement?.classList.contains('img-frame')) return;
+
+  const frame = document.createElement('span');
+  frame.className = 'img-frame';
+  img.parentNode.insertBefore(frame, img);
+  frame.appendChild(img);
+
+  if (img.complete) {
+    if (img.naturalWidth > 0) frame.classList.add('is-loaded');
+    else markImageError(frame); // 已经失败过的（如缓存里就是坏图）
+    return;
+  }
+
+  img.addEventListener(
+    'load',
+    () => {
+      frame.classList.remove('is-loading');
+      frame.classList.add('is-loaded');
+    },
+    { once: true }
+  );
+  img.addEventListener('error', () => markImageError(frame), { once: true });
+
+  imageObserver().observe(img);
+}
+
 // 给正文图片加灯箱点击
 function enhanceImages() {
   const root = document.querySelector('.doc-article');
   if (!root) return;
-  root.querySelectorAll('.markdown-body img').forEach((img) => {
-    if (img.dataset.lightbox) return;
+  for (const img of root.querySelectorAll('.markdown-body img')) {
+    if (img.dataset.lightbox) continue;
     img.dataset.lightbox = '1';
     img.style.cursor = 'zoom-in';
     img.addEventListener('click', () => openLightbox(img.src));
-  });
+    wrapImage(img);
+  }
 }
 
 // 把 <pre class="hljs"> 包成结构化的代码块：header（语言+复制）+ content（行号+代码）
@@ -443,9 +590,12 @@ watch(
     saveNow();
     clearTimeout(posTimer);
     posTimer = 0;
+    userScrolled = false;
     posSuppressUntil = Date.now() + POS_SUPPRESS_MS;
     posKey = d && !d.locked ? d.slug || d.path || '' : '';
     hideResumeHint();
+    // 上一批图片即将随 v-html 替换消失，先把观察器断开，避免留着旧节点的引用
+    resetImageObserver();
 
     // 新文档：重置加密提示条与目录折叠状态（1~2 级展开、3 级及以上收起），并展开首个标题链
     showProtectedNotice.value = true;
@@ -457,13 +607,20 @@ watch(
       collapsed.value = s;
     }
     nextTick(() => {
-      enhanceCodeBlocks();
-      enhanceImages();
-      updateActive();
-      // 搜索定位优先；没有搜索意图时落回这篇文档上次读到的位置
-      window.scrollTo({ top: 0 });
+      // 切换文章一律从头开始：归顶并压住一小段时间，抵消正文替换后的布局回弹；
+      // 阅读位置只在页面打开时还原（见 onMounted 的 resume）
+      holdScrollTop(500);
+      try {
+        enhanceCodeBlocks();
+        enhanceImages();
+        updateActive();
+      } catch (e) {
+        // 正文增强失败不能挡住归零与位置还原
+        console.error('正文增强失败', e);
+      }
       applySearchHighlight();
-      if (!scrollToSearchAnchor()) restorePos();
+      // 切换文章一律从头开始：阅读位置只在刷新 / 重新打开时还原（见 onMounted）
+      scrollToSearchAnchor();
       // 新文档渐显：移除再重新加回淡入 class，触发 CSS 动画重播
       const el = document.querySelector('.doc-layout');
       if (el) {
@@ -542,9 +699,10 @@ function scrollToSearchAnchor() {
   const body = document.querySelector('.markdown-body');
   const mark = body && body.querySelector('.search-highlight');
   if (mark) {
+    cancelTopGuard();
     const top =
-      mark.getBoundingClientRect().top + window.scrollY - Math.max(70, Math.round(window.innerHeight * 0.2));
-    window.scrollTo({ top, behavior: 'smooth' });
+      mark.getBoundingClientRect().top + pageScrollTop() - Math.max(70, Math.round(window.innerHeight * 0.2));
+    scrollPageTo(top, true);
     return true;
   }
   if (props.anchor == null) return false;
@@ -593,27 +751,36 @@ function onRedirectConfirm() {
 }
 
 onMounted(() => {
-  window.addEventListener('scroll', updateActive, { passive: true });
-  window.addEventListener('scroll', onScrollSave, { passive: true });
+  offActiveScroll = onPageScroll(updateActive);
+  offSaveScroll = onPageScroll(onScrollSave);
   window.addEventListener('pagehide', saveNow);
   document.addEventListener('visibilitychange', onVisibility);
   window.addEventListener('keydown', onKey);
   document.addEventListener('copy', onCopy);
   document.addEventListener('click', onClick);
+  // 用户自己动手滚动（滚轮 / 触摸 / 键盘）就立刻放开归顶守卫，不做无谓对抗
+  window.addEventListener('wheel', cancelTopGuard, { passive: true });
+  window.addEventListener('touchstart', cancelTopGuard, { passive: true });
+  window.addEventListener('keydown', cancelTopGuard);
 
   // 进入新文档（组件挂载）：补跑代码块/图片增强、刷新 TOC 高亮；
-  // 深链接（刷新带 ?hl= 的地址）以搜索定位为准，否则落回上次阅读位置
+  // 只有页面刚打开（resume=true，含刷新 / 重新打开）才落回上次阅读位置，其余一律从顶部开始
   posKey = currentPosKey();
+  userScrolled = false;
   nextTick(() => {
-    enhanceCodeBlocks();
-    enhanceImages();
-    updateActive();
-    applySearchHighlight();
-    const searching = Boolean((props.highlight || '').trim()) || props.anchor != null;
-    if (searching || !restorePos()) {
-      window.scrollTo({ top: 0 });
-      scrollToSearchAnchor();
+    holdScrollTop(500);
+    try {
+      enhanceCodeBlocks();
+      enhanceImages();
+      updateActive();
+    } catch (e) {
+      console.error('正文增强失败', e);
     }
+    applySearchHighlight();
+    // 深链接（刷新带 ?hl= 的地址）以搜索定位为准
+    const searching = Boolean((props.highlight || '').trim()) || props.anchor != null;
+    if (searching) scrollToSearchAnchor();
+    else if (props.resume) restorePos();
   });
 });
 onBeforeUnmount(() => {
@@ -621,11 +788,16 @@ onBeforeUnmount(() => {
   saveNow();
   clearTimeout(posTimer);
   clearTimeout(hintTimer);
-  window.removeEventListener('scroll', updateActive);
-  window.removeEventListener('scroll', onScrollSave);
+  cancelTopGuard();
+  resetImageObserver();
+  if (offActiveScroll) offActiveScroll();
+  if (offSaveScroll) offSaveScroll();
   window.removeEventListener('pagehide', saveNow);
   document.removeEventListener('visibilitychange', onVisibility);
   window.removeEventListener('keydown', onKey);
+  window.removeEventListener('wheel', cancelTopGuard);
+  window.removeEventListener('touchstart', cancelTopGuard);
+  window.removeEventListener('keydown', cancelTopGuard);
   document.removeEventListener('copy', onCopy);
   document.removeEventListener('click', onClick);
   // 组件卸载时若有灯箱残留，恢复页面滚动
@@ -663,7 +835,7 @@ onBeforeUnmount(() => {
       <!-- 正文尾部扩展区（首页用于渲染「最近动态」） -->
       <slot name="after-content"></slot>
       <nav class="doc-nav">
-        <button v-if="doc.prev" class="nav-btn" @click="emit('navigate', doc.prev)">
+        <button v-if="doc.prev" class="nav-btn" @click="onNavClick(doc.prev)">
           <span class="nav-btn-label">上一篇：{{ doc.prev.name }}</span>
           <!-- 外链型文档：标题后显示外链标识 -->
           <svg
@@ -683,7 +855,7 @@ onBeforeUnmount(() => {
           </svg>
         </button>
         <span v-else />
-        <button v-if="doc.next" class="nav-btn" @click="emit('navigate', doc.next)">
+        <button v-if="doc.next" class="nav-btn" @click="onNavClick(doc.next)">
           <span class="nav-btn-label">下一篇：{{ doc.next.name }}</span>
           <!-- 外链型文档：标题后显示外链标识 -->
           <svg

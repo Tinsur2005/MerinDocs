@@ -13,6 +13,8 @@ const pExecFile = promisify(execFile);
  * 结果按文件 mtime 缓存，文件变更后自动重取。
  */
 const cache = new Map();
+// 发布时间缓存：绝对路径 -> { mtimeMs, publishedAt }
+const pubCache = new Map();
 
 function toIso(value) {
   const d = new Date(value);
@@ -67,4 +69,52 @@ export async function getTimestamps(relPath, absPath) {
 /** 清空时间缓存（配合 /api/refresh） */
 export function clearTimestampCache() {
   cache.clear();
+  pubCache.clear();
+}
+
+// 发布时间缓存：绝对路径 -> { mtimeMs, publishedAt }（见文件顶部声明）
+
+/**
+ * 首次加入仓库的时间（发布时间）。
+ * 必须带 --follow：文件被改名/移动过时，批量 --no-renames 会把移动那次当成"新增"。
+ * 取不到（非 git 仓库 / 未提交）回退到文件 birthtime，再退 mtime。
+ */
+export async function getPublishedAt(relPath, absPath) {
+  const stat = await fs.stat(absPath);
+  const cached = pubCache.get(absPath);
+  if (cached && cached.mtimeMs === stat.mtimeMs) return cached.publishedAt;
+
+  const relPosix = relPath.split(path.sep).join('/');
+  let publishedAt = null;
+  try {
+    const { stdout } = await pExecFile(
+      'git',
+      [
+        '-C',
+        NOTE_DIR,
+        '-c',
+        'core.quotepath=false',
+        'log',
+        '--diff-filter=A',
+        '--follow',
+        '-n',
+        '1',
+        '--format=%aI',
+        '--',
+        relPosix,
+      ],
+      { timeout: 4000, windowsHide: true }
+    );
+    const line = stdout.trim().split(/\r?\n/).filter(Boolean).pop();
+    publishedAt = line ? toIso(line) : null;
+  } catch {
+    publishedAt = null;
+  }
+
+  if (!publishedAt) {
+    const birth = stat.birthtimeMs && stat.birthtimeMs > 0 ? stat.birthtime : stat.mtime;
+    publishedAt = toIso(birth);
+  }
+  pubCache.set(absPath, { mtimeMs: stat.mtimeMs, publishedAt });
+  return publishedAt;
 }

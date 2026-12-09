@@ -135,6 +135,14 @@ body {
   overflow-x: hidden; /* 兜底：禁止页面整体横向滚动 */
 }
 
+/* 更强的横向兜底：clip 不产生滚动容器，不会破坏 sticky 头部，
+   老浏览器不支持则退回上面的 hidden */
+@supports (overflow-x: clip) {
+  html {
+    overflow-x: clip;
+  }
+}
+
 /* 统一滚动条美化：细窄、圆角、两侧悬浮留白，颜色随深浅主题
    （覆盖页面滚动、侧栏、TOC、搜索下拉、代码块横向滚动等所有滚动容器） */
 * {
@@ -223,6 +231,9 @@ body {
   display: flex;
   align-items: center;
   gap: 20px;
+  /* 空间不够时交给 JS 折叠成「更多」，不靠压缩按钮 */
+  flex: 0 0 auto;
+  white-space: nowrap;
 }
 
 .header-link {
@@ -236,6 +247,9 @@ body {
   padding: 0;
   font: inherit;
   cursor: pointer;
+  /* 按钮文字绝不折行：空间不足由 measure() 折叠为下拉 */
+  white-space: nowrap;
+  flex: 0 0 auto;
 }
 
 .header-link:hover {
@@ -244,11 +258,16 @@ body {
   text-decoration: underline;
 }
 
-/* 测量探针：始终保留两个按钮的完整宽度，隐藏且不参与布局 */
+/* 测量探针：隐藏但仍参与“量宽度”，只用来算两个按钮完整展开需要多少像素。
+   必须钉在 header 左上角并裁掉溢出——否则它会被摆在导航右侧、把文档撑宽，
+   手机上就能往右滑出一段空白 */
 .header-nav-probe {
   position: absolute;
+  top: 0;
+  left: 0;
   visibility: hidden;
   pointer-events: none;
+  overflow: hidden;
   display: flex;
   align-items: center;
   gap: 20px;
@@ -269,6 +288,8 @@ body {
   opacity: 0.9;
   cursor: pointer;
   transition: opacity 0.15s, color 0.15s;
+  white-space: nowrap;
+  flex: 0 0 auto;
 }
 
 .header-drop-btn:hover {
@@ -943,6 +964,15 @@ body {
 
   .resume-fade-enter-active,
   .resume-fade-leave-active {
+    transition: none;
+  }
+
+  /* 图片骨架的流光与淡入一并停掉，只保留静态占位 */
+  .markdown-body .img-frame.is-loading {
+    animation: none;
+  }
+
+  .markdown-body .img-frame img {
     transition: none;
   }
 }

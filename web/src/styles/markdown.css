@@ -301,6 +301,62 @@
   border-radius: 6px;
 }
 
+/* 懒加载占位框：间距由框承担，图片贴合框内；加载中显示骨架，加载完淡入 */
+.markdown-body .img-frame {
+  display: block;
+  margin: 16px auto;
+  border-radius: 6px;
+  overflow: hidden;
+}
+
+.markdown-body .img-frame img {
+  margin: 0 auto;
+  opacity: 0;
+  transition: opacity 0.35s ease;
+}
+
+.markdown-body .img-frame.is-loaded img {
+  opacity: 1;
+}
+
+/* 骨架：底色沿水平方向流动的高光条，浅色/夜间都走主题变量 */
+.markdown-body .img-frame.is-loading {
+  min-height: 140px;
+  border: 1px solid var(--color-border);
+  background: linear-gradient(
+    100deg,
+    var(--color-code-bg) 25%,
+    var(--color-hover) 37%,
+    var(--color-code-bg) 63%
+  );
+  background-size: 220% 100%;
+  animation: img-shimmer 1.4s linear infinite;
+}
+
+@keyframes img-shimmer {
+  from {
+    background-position: 120% 0;
+  }
+  to {
+    background-position: -120% 0;
+  }
+}
+
+/* 加载失败：虚线框 + 文案，避免只留一个碎图标 */
+.markdown-body .img-frame.is-error {
+  min-height: 96px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px dashed var(--color-border);
+  color: var(--color-muted);
+  font-size: 13px;
+}
+
+.markdown-body .img-frame.is-error img {
+  display: none;
+}
+
 .markdown-body a {
   color: var(--color-primary);
   text-decoration: none;

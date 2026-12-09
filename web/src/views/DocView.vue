@@ -12,11 +12,18 @@ import { getDoc, getDocBySlug, getCachedDoc, cacheDoc, slugOfPath, pathOfSlug } 
 import { siteConfig } from '../siteConfig';
 import { hideViewLoading } from '../loading';
 import { currentDocPath } from '../currentDoc';
+import { markProgrammaticScroll } from '../scrollIntent';
+import { takeResumeSlot } from '../readingPos';
+import { pageScrollTop, scrollPageTo } from '../pageScroll';
 
 const route = useRoute();
 const router = useRouter();
 const doc = ref(null);
 const loading = ref(false);
+
+// 阅读位置只在本次页面加载后"第一次进入文档视图"时还原：
+// 刷新 / 重新打开 = 还原；站内切换文章、回看旧文章 = 一律从顶部开始
+const resumeAllowed = takeResumeSlot();
 
 // 加载序号：快速连续切换时只认最后一次请求，避免旧响应覆盖新内容
 let loadSeq = 0;
@@ -122,15 +129,17 @@ onBeforeUnmount(() => {
 });
 
 function smoothScrollTop(done) {
-  const startY = window.scrollY;
+  const startY = pageScrollTop();
   // 已在顶部：直接跳转
   if (startY <= 1) {
     done();
     return;
   }
+  // 这段归顶是代码驱动的，别让阅读位置记成"用户自己滚到了顶部"，否则已读进度会被清掉
+  markProgrammaticScroll(1600);
   // 系统开启「减少动态效果」：直接跳到顶部再跳转
   if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
-    window.scrollTo({ top: 0 });
+    scrollPageTo(0);
     done();
     return;
   }
@@ -140,11 +149,11 @@ function smoothScrollTop(done) {
   const ease = (t) => 1 - Math.pow(1 - t, 3); // easeOutCubic
   const step = (now) => {
     const progress = Math.min(1, (now - startTime) / duration);
-    window.scrollTo({ top: startY * (1 - ease(progress)) });
+    scrollPageTo(startY * (1 - ease(progress)));
     if (progress < 1) {
       scrollRaf = requestAnimationFrame(step);
     } else {
-      window.scrollTo({ top: 0 }); // 收尾对齐到顶
+      scrollPageTo(0); // 收尾对齐到顶
       done();
     }
   };
@@ -206,7 +215,14 @@ function onUnlocked(data) {
     @unlocked="onUnlocked"
   />
   <!-- 切换文档时旧文档保留在页面下方，新文档就绪后内容替换并渐显 -->
-  <DocContent v-else-if="doc" :doc="doc" :highlight="hlQuery" :anchor="anchorIndex" @navigate="goRel" />
+  <DocContent
+    v-else-if="doc"
+    :doc="doc"
+    :highlight="hlQuery"
+    :anchor="anchorIndex"
+    :resume="resumeAllowed"
+    @navigate="goRel"
+  />
   <NotFoundView v-else-if="!doc && !loading" />
 
   <!-- 文章分享：右下角悬浮，与昼夜切换按钮同组；加密文档阅读中不提供分享 -->

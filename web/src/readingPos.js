@@ -1,4 +1,5 @@
-const STORE_KEY = 'merindocs-read-pos';
+// v2：旧版本会把"内容替换后浏览器夹到底部"的位置误存成阅读进度，换键让这批脏数据一次性作废
+const STORE_KEY = 'merindocs-read-pos-v2';
 const MAX_ENTRIES = 300;
 // 超过 30 天的位置不再恢复：笔记早就改过了，跳回去反而像走错页
 const MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000;
@@ -31,6 +32,15 @@ export function readPos(key) {
   return pos;
 }
 
+/** 删掉某篇文档的阅读位置：用户把页面滚回顶部时用，下次进入就该从头开始 */
+export function clearPos(key) {
+  if (!key) return;
+  const map = readStore();
+  if (!(key in map)) return;
+  delete map[key];
+  writeStore(map);
+}
+
 /** 记录某篇文档的阅读位置；页数上限按最后记录时间淘汰最旧的 */
 export function savePos(key, pos) {
   if (!key || !pos) return;
@@ -45,4 +55,15 @@ export function savePos(key, pos) {
   }
 
   writeStore(map);
+}
+
+// 页面加载后是否还没还原过位置：只有第一次进入文档视图才还原，之后切换文章一律从顶部开始。
+// 变量在模块作用域里，刷新页面会重置，站内跳转（组件反复挂载）不会。
+let resumeConsumed = false;
+
+/** 领取"可以还原阅读位置"的名额：本次页面加载后只发一次 */
+export function takeResumeSlot() {
+  if (resumeConsumed) return false;
+  resumeConsumed = true;
+  return true;
 }
