@@ -11,6 +11,7 @@ import { getTree } from './api';
 import { loadSiteConfig } from './siteConfig';
 import { viewLoading } from './loading';
 import { currentDocPath } from './currentDoc';
+import { injectAnalytics } from './analytics';
 
 const tree = ref([]);
 const sidebarOpen = ref(false);
@@ -76,8 +77,10 @@ function toggleNav() {
 }
 
 onMounted(async () => {
-  // 站点自定义配置（标题 / 导航按钮 / 备案号等）要最先加载，供各组件使用
-  loadSiteConfig();
+  // 站点自定义配置（标题 / 导航按钮 / 备案号 / 统计代码等）要最先加载
+  const cfg = await loadSiteConfig();
+  // 自定义统计代码：配置了就注入，空字符串等于不启用
+  injectAnalytics(cfg.analytics);
 
   try {
     const data = await getTree();

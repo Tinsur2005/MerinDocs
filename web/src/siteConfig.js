@@ -10,6 +10,8 @@ const defaultConfig = {
   siteTitle: 'TinsurNote - 记录学习过程的个人知识库',
   // 安全外部域名（逗号分隔）：外链命中时弹窗显示"安全"样式，否则提示谨慎访问
   safeDomains: '',
+  // 自定义统计代码（整段 HTML / <script> 片段），为空表示不注入
+  analytics: '',
   navbar: {
     title: 'TinsurNote',
     buttons: [
