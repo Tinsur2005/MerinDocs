@@ -5,6 +5,7 @@ import { NOTE_DIR } from '../config.js';
 import { scanTree, getFlatList } from './scanner.js';
 import { getSiteConfig } from './siteConfig.js';
 import { extractPassword } from '../utils/protect.js';
+import { plainText } from '../utils/text.js';
 
 /**
  * MerinDocs 原生订阅协议。
@@ -50,23 +51,10 @@ function normalizeBaseUrl(raw) {
   }
 }
 
-/** 从 Markdown 正文提取纯文本摘要，去掉密码行、代码块、链接和标记符号 */
+/** 从 Markdown 正文提取纯文本摘要；清洗规则与站点字数统计共用 utils/text.js */
 function buildSummary(body) {
-  let text = String(body || '');
-  // front matter：仅当文件以 --- 开头时才处理，避免误伤正文分隔线
-  text = text.replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n?/, '');
-  text = text.replace(/^\s*password\s*\([\s\S]*?\)\s*$/gim, '');
-  text = text.replace(/```[\s\S]*?```/g, ' ');
-  text = text.replace(/~~~[\s\S]*?~~~/g, ' ');
-  text = text.replace(/!\[[^\]]*\]\([^)]*\)/g, ' ');
-  text = text.replace(/\[([^\]]*)\]\([^)]*\)/g, '$1');
-  text = text.replace(/<[^>]+>/g, ' ');
-  text = text.replace(/^\s{0,3}#{1,6}\s+/gm, '');
-  text = text.replace(/^\s*(?:[-*+]|\d+[.)])\s+/gm, '');
-  text = text.replace(/[`*_>|~]/g, '');
-  text = text.replace(/\s+/g, ' ').trim();
-  if (text.length > 160) text = `${text.slice(0, 160)}…`;
-  return text;
+  const text = plainText(body);
+  return text.length > 160 ? `${text.slice(0, 160)}…` : text;
 }
 
 function categoryPathOf(relPath) {

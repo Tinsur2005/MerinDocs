@@ -338,7 +338,25 @@ body {
   text-align: center;
   font-size: 13px;
   color: var(--color-text-secondary);
-  line-height: 1.9;
+  line-height: 1.6;
+}
+
+/* 页脚各行统一作为纵向排列的一行，行间距由 gap 统一控制 */
+.app-footer-inner {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+}
+
+/* 统计行 / 版权行 / Powered By 行：都没有外边距，间距只受 gap 影响 */
+.footer-stats,
+.footer-line {
+  margin: 0;
+}
+
+.footer-stats {
+  color: var(--color-text-secondary);
 }
 
 /* 页脚品牌链接：加粗 + 导航栏同款主题色 */

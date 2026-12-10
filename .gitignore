@@ -20,6 +20,9 @@ npm-debug.log*
 .DS_Store
 Thumbs.db
 desktop.ini
+
+# ---------- 运行期数据（访问计数等） ----------
+server/data/
 CLAUDE.md
 
 # ---------- 环境变量 ----------

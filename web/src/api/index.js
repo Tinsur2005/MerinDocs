@@ -106,3 +106,21 @@ export const searchNotes = (q) =>
 export const getRecent = () => http.get('/api/recent').then((r) => r.data);
 
 export const getSiteConfig = () => http.get('/api/site-config').then((r) => r.data);
+
+// 站点统计：上报一次访问并取回统计（篇数 / 字数 / 累计人次）
+// 结果按页面加载缓存，避免同一页面重复上报；失败后允许下次重试
+let visitPromise = null;
+export const reportVisit = () => {
+  if (!visitPromise) {
+    visitPromise = http.post('/api/stats/visit').then(
+      (r) => r.data,
+      (e) => {
+        visitPromise = null; // 失败后允许下次重试
+        throw e;
+      }
+    );
+  }
+  return visitPromise;
+};
+// 只读统计，不计数
+export const getStats = () => http.get('/api/stats').then((r) => r.data);

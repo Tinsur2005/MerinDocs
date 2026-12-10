@@ -14,17 +14,17 @@
   <img src="https://img.shields.io/badge/Vite-5-646CFF?logo=vite&logoColor=white" alt="vite" />
   <img src="https://img.shields.io/badge/dev-Tinsur-ff69b4.svg" alt="dev" />
 </p>
-
 <p align="center">
-  <a href="#一简介">一、简介</a> ·
-  <a href="#二功能特性">二、功能特性</a> ·
-  <a href="#三笔记目录与排序">三、笔记目录</a> ·
-  <a href="#四特殊文件格式">四、特殊格式</a> ·
-  <a href="#五笔记的时间与作者">五、时间与作者</a> ·
-  <a href="#六站点配置">六、站点配置</a> ·
-  <a href="#七部署">七、部署</a> ·
-  <a href="#八本地开发">八、本地开发</a>
+  <a href="#一简介">简介</a> ·
+  <a href="#二功能特性">功能特性</a> ·
+  <a href="#三笔记目录与排序">笔记目录</a> ·
+  <a href="#四特殊文件格式">特殊格式</a> ·
+  <a href="#五笔记的时间与作者">时间与作者</a> ·
+  <a href="#六站点配置">站点配置</a> ·
+  <a href="#七部署">部署</a> ·
+  <a href="#八本地开发">本地开发</a>
 </p>
+
 <br />
 
 ## 一、简介
@@ -74,6 +74,7 @@ MerinDocs 是一个轻量的个人文档站系统。笔记就是普通文件夹�
 - **统计代码**：支持整段粘贴第三方统计脚本，也可单独放在 `analytics.html`
 - **首屏 SEO**：HTML 返回前就注入 `<title>`、`og:title/description/image`、`canonical`；自带 `/sitemap.xml`、`/robots.txt`；加密文章标记 `noindex`
 - **首页最近动态**：按 git 更新时间倒序，发布与更新不在同一天标「更新」，同一天标「发布」
+- **站点统计**：页脚版权上方一行纯文字展示已发布篇数、累计字数与总访问人次；篇数与字数随目录扫描缓存更新，访问人次由服务端自建计数（按 IP + UA 当天去重，单 IP 每小时上限 20 次）
 - **订阅接口**：`/api/subscribe/catalog`、`/api/subscribe/manifest` 输出目录与内容哈希，供客户端增量同步
 
 ### 2.5 工程实现
@@ -333,6 +334,7 @@ pm2 save && pm2 startup
 | 改了前端代码 | `npm run build` 后 `pm2 restart merin-docs` |
 | 改端口 | 编辑 `ecosystem.config.js` 的 `PORT`，再 `pm2 restart merin-docs` |
 | 笔记目录不在项目内 | 用环境变量 `NOTE_DIR` 指向目标路径 |
+| 访问计数存放位置 | `server/data/visit.json`，已加入 `.gitignore`；可用环境变量 `DATA_DIR` 改到别处，删除该文件即清零重新累计 |
 
 ## 八、本地开发
 
@@ -363,6 +365,7 @@ MerinDocs/
 │       ├── config.js         # NOTE_DIR / PORT / CATEGORY_ORDER
 │       ├── routes/
 │       │   ├── doc.js        # tree · home · doc · pdf · unlock · search · refresh · site-config
+│       │   ├── stats.js      # 站点统计：stats / stats/visit
 │       │   └── subscribe.js  # 订阅协议 catalog / manifest
 │       ├── services/
 │       │   ├── scanner.js    # 目录扫描、编号排序、短码分配
@@ -371,8 +374,9 @@ MerinDocs/
 │       │   ├── recent.js     # 首页最近动态与发布/更新判定
 │       │   ├── seo.js        # title / og / canonical / sitemap / robots
 │       │   ├── siteConfig.js # 站点配置读取
+│       │   ├── stats.js      # 篇数 / 字数 / 访问计数
 │       │   └── subscription.js # 订阅目录生成
-│       └── utils/            # protect 密码 · slug 短码 · timestamps git 时间 · path
+│       └── utils/            # protect 密码 · slug 短码 · timestamps git 时间 · text 正文清洗 · path
 ├── web/
 │   ├── public/
 │   │   ├── logo.png          # 浅色主题导航栏 LOGO
@@ -384,14 +388,14 @@ MerinDocs/
 │       ├── pageScroll.js     # 页面滚动容器适配
 │       ├── readingPos.js     # 阅读位置存储
 │       ├── views/            # HomeView · DocView · NotFoundView
-│       └── components/       # 侧栏、正文、目录、密码框、PDF、分享、主题切换
+│       └── components/       # 侧栏、正文、目录、密码框、PDF、分享、最近动态、页脚
 └── note/                     # Markdown 笔记目录，默认不提交到本仓库
 ```
 
 ## 十、在线演示
 
 - 站点：<https://note.tinsur.cn>
-- 接口示例：`/api/tree`、`/api/doc?path=...`、`/api/recent`、`/api/search?q=...`、`/sitemap.xml`
+- 接口示例：`/api/tree`、`/api/doc?path=...`、`/api/recent`、`/api/search?q=...`、`/api/stats`、`/sitemap.xml`
 - 订阅接口：`/api/subscribe/manifest`、`/api/subscribe/catalog`
 
 ## 十一、许可证

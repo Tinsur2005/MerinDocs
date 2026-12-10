@@ -7,6 +7,7 @@ import { renderFile, clearRenderCache } from '../services/parser.js';
 import { searchNotes, clearSearchCache } from '../services/search.js';
 import { getSiteConfig } from '../services/siteConfig.js';
 import { getRecentDocs } from '../services/recent.js';
+import { clearStatsCache } from '../services/stats.js';
 import { getLockRemaining, recordFailure, resetFailures } from '../services/rateLimit.js';
 import { hashPassword, verifyPassword } from '../utils/protect.js';
 import { getTimestamps, clearTimestampCache } from '../utils/timestamps.js';
@@ -246,7 +247,7 @@ router.get('/search', async (req, res) => {
   }
 });
 
-/** 刷新目录扫描缓存 + 渲染缓存 + 搜索文本缓存（新增/修改笔记后调用，无需重启） */
+/** 刷新目录扫描缓存 + 渲染缓存 + 搜索文本缓存 + 统计缓存（新增/修改笔记后调用，无需重启） */
 router.post('/refresh', (req, res) => {
   clearCache();
   clearRenderCache();
@@ -254,6 +255,7 @@ router.post('/refresh', (req, res) => {
   clearTimestampCache();
   clearSubscriptionCache();
   clearSeoCache();
+  clearStatsCache();
   res.json({ ok: true });
 });
 

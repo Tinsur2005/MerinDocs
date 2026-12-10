@@ -4,8 +4,12 @@ import { NOTE_DIR, CATEGORY_ORDER } from '../config.js';
 import { parseFileName } from '../utils/path.js';
 import { assignSlugs, isValidSlug } from '../utils/slug.js';
 import { getPublishedAt } from '../utils/timestamps.js';
+import { extractPassword } from '../utils/protect.js';
+import { countChars } from '../utils/text.js';
 
 let cache = null;
+// 首次扫描进行中的 Promise：并发请求（首页树 + 统计）共用同一次扫描，不重复读盘
+let pending = null;
 // 短码索引：slug -> 相对路径；以及反查表 path -> slug（随目录扫描一起重建）
 let slugIndex = null;
 let slugByPath = null;
@@ -20,11 +24,19 @@ let slugByPath = null;
  */
 export async function scanTree() {
   if (cache) return cache;
-  const categories = await scanDir(NOTE_DIR, '', 0);
-  await sortFilesByPublished(categories);
-  buildSlugIndex(categories);
-  cache = categories;
-  return categories;
+  if (pending) return pending;
+  pending = (async () => {
+    try {
+      const categories = await scanDir(NOTE_DIR, '', 0);
+      await sortFilesByPublished(categories);
+      buildSlugIndex(categories);
+      cache = categories;
+      return categories;
+    } finally {
+      pending = null;
+    }
+  })();
+  return pending;
 }
 
 /**
@@ -150,18 +162,21 @@ async function scanDir(dirPath, relPath, depth) {
       const { order, name } = parseFileName(entry.name);
       const kind = /\.pdf$/i.test(entry.name) ? 'pdf' : 'md';
 
-      // 读取内容，检测"整份文件只有一行 URL"的链接型笔记（仅 md；pdf 是二进制）
+      // 读一次内容：检测"整份文件只有一行 URL"的链接型笔记，并统计正文字数
+      // （加密文档不下发正文、外链笔记没有正文，两者都不计字数）
       let redirect = null;
+      let chars = 0;
       if (kind === 'md') {
         try {
           const content = await fs.readFile(path.join(dirPath, entry.name), 'utf-8');
           redirect = extractRedirect(content);
+          if (!redirect && !extractPassword(content).password) chars = countChars(content);
         } catch {
           // 读不到内容就当普通文档
         }
       }
 
-      nodes.push({ type: 'file', name, order, path: childRel, kind, redirect });
+      nodes.push({ type: 'file', name, order, path: childRel, kind, redirect, chars });
     }
   }
   nodes.sort(sortNodes(depth));
@@ -208,6 +223,7 @@ function getCategoryOrder(name) {
 /** 清空扫描缓存（新增笔记后调用） */
 export function clearCache() {
   cache = null;
+  pending = null;
   slugIndex = null;
   slugByPath = null;
 }

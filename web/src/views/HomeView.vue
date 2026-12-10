@@ -61,7 +61,7 @@ onMounted(async () => {
     </div>
   </Transition>
   <DocContent v-if="doc" :doc="doc">
-    <!-- 正文下方的最近动态（最近更新的 5 篇笔记） -->
+    <!-- 正文下方的最近动态（站点统计只在页脚展示） -->
     <template #after-content>
       <RecentUpdates />
     </template>

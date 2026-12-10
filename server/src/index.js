@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { NOTE_DIR, PORT } from './config.js';
 import docRouter from './routes/doc.js';
 import subscribeRouter from './routes/subscribe.js';
+import statsRouter from './routes/stats.js';
 import { buildPageMeta, buildSitemap, buildRobots } from './services/seo.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -29,6 +30,7 @@ app.use(
 // API 路由
 // 原生订阅协议单独挂载，避免和现有文档 API 的路由命名混在一起
 app.use('/api/subscribe', subscribeRouter);
+app.use('/api', statsRouter);
 app.use('/api', docRouter);
 
 // 搜索引擎入口：sitemap 由后端现算（带 10 分钟缓存），robots 只挡接口路径
