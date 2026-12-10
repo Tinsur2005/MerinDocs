@@ -15,11 +15,15 @@ import { currentDocPath } from '../currentDoc';
 import { markProgrammaticScroll } from '../scrollIntent';
 import { takeResumeSlot } from '../readingPos';
 import { pageScrollTop, scrollPageTo } from '../pageScroll';
+import { showToast } from '../toast';
 
 const route = useRoute();
 const router = useRouter();
 const doc = ref(null);
 const loading = ref(false);
+// 两种失败要分开：文档真的不存在（404）与网络异常（断网/超时），后者不能渲染成 404
+const notFound = ref(false);
+const offline = ref(false);
 
 // 阅读位置只在本次页面加载后"第一次进入文档视图"时还原：
 // 刷新 / 重新打开 = 还原；站内切换文章、回看旧文章 = 一律从顶部开始
@@ -43,6 +47,8 @@ async function load() {
 
   const seq = ++loadSeq;
   loading.value = true;
+  notFound.value = false;
+  offline.value = false;
   // 侧边栏高亮用真实路径：短链入口先查本地反查表，命中即可在加载期间就高亮
   currentDocPath.value = docPath || pathOfSlug(slug) || '';
   // 不"先跳回顶部再加载"：遮罩覆盖当前滚动位置即可（sticky 居中），
@@ -82,9 +88,18 @@ async function load() {
     if (seq !== loadSeq) return;
     console.error('加载文档失败', e);
     loadedKey = '';
-    doc.value = null;
-    currentDocPath.value = '';
-    document.title = `404 - ${siteConfig.value.navbar.title}`;
+    const status = e && e.response ? e.response.status : 0;
+    if (status === 404) {
+      // 服务端明确回了 404：文档确实不存在，才展示 404 页
+      doc.value = null;
+      currentDocPath.value = '';
+      notFound.value = true;
+      document.title = `404 - ${siteConfig.value.navbar.title}`;
+    } else {
+      // 没有响应（断网 / 超时）或服务端异常：判定为网络问题，保留已显示的旧内容
+      offline.value = true;
+      showToast('请求失败，请检查网络连接或稍后再试');
+    }
   } finally {
     if (seq === loadSeq) {
       loading.value = false;
@@ -92,6 +107,13 @@ async function load() {
       hideViewLoading();
     }
   }
+}
+
+// 网络恢复后手动重试：清掉已加载标记，让 load() 重新请求同一篇
+function retry() {
+  loadedKey = '';
+  offline.value = false;
+  load();
 }
 
 // 文档页浏览器标题 = 笔记标题 + " - " + 导航栏标题（来自 site.config.json 的 navbar.title）
@@ -223,7 +245,14 @@ function onUnlocked(data) {
     :resume="resumeAllowed"
     @navigate="goRel"
   />
-  <NotFoundView v-else-if="!doc && !loading" />
+  <!-- 文档确实不存在：404 -->
+  <NotFoundView v-else-if="notFound" />
+  <!-- 网络异常：给出明确提示与重试入口，而不是伪装成 404 -->
+  <div v-else-if="offline" class="doc-offline">
+    <p class="doc-offline-title">请求失败，请检查网络连接或稍后再试</p>
+    <p class="doc-offline-desc">这篇笔记暂时无法加载，网络恢复后可点击下方按钮重试。</p>
+    <button type="button" class="doc-offline-btn" @click="retry">重新加载</button>
+  </div>
 
   <!-- 文章分享：右下角悬浮，与昼夜切换按钮同组；加密文档阅读中不提供分享 -->
   <ShareButton v-if="doc && !doc.locked" :title="doc.title" />

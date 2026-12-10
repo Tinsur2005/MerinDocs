@@ -1068,6 +1068,41 @@ body {
   color: var(--color-muted);
 }
 
+/* 网络异常占位：与 404 区分，断网不能被当成「文档不存在」 */
+.doc-offline {
+  padding: 72px 0;
+  text-align: center;
+}
+
+.doc-offline-title {
+  font-size: 18px;
+  color: var(--color-text);
+  margin-bottom: 10px;
+}
+
+.doc-offline-desc {
+  font-size: 14px;
+  color: var(--color-muted);
+  margin-bottom: 28px;
+}
+
+.doc-offline-btn {
+  padding: 9px 26px;
+  border: 1px solid var(--color-primary);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--color-primary);
+  font-size: 14px;
+  font-family: inherit;
+  cursor: pointer;
+  transition: all 0.15s;
+}
+
+.doc-offline-btn:hover {
+  background: var(--color-primary);
+  color: #fff;
+}
+
 /* 404 */
 .not-found {
   padding: 72px 0;
