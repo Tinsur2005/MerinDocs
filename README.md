@@ -211,6 +211,7 @@ password(你的密码)
 | `siteTitle` | 浏览器标签页标题、首页 `<title>`、SEO 默认标题 |
 | `siteDescription` | 站点描述，用于首页与分享卡片 |
 | `safeDomains` | 安全外链域名，逗号分隔，命中时外链确认窗显示「安全」样式 |
+| `authors` | 作者名到 GitHub 用户名（或完整 `http(s)` 主页链接）的映射；配了才把文档页的「发布者」渲染成可点击外链，没配则保持纯文本 |
 | `navbar.title` | 品牌标识的 `alt` 文本（导航栏显示的是 LOGO 图片） |
 | `navbar.buttons` | 导航按钮数组，每项 `text` / `url` / `target`；`url` 以 `/` 开头走站内路由，其余为外链 |
 | `footer.copyrightText` / `copyrightUrl` | 页脚版权文案与链接 |
@@ -224,6 +225,9 @@ password(你的密码)
   "siteTitle": "MerinDocs",
   "siteDescription": "Tinsur 的个人技术文档站",
   "safeDomains": "tinsur.cn,github.com",
+  "authors": {
+    "Tinsur": "Tinsur2005"
+  },
   "navbar": {
     "title": "MerinDocs",
     "buttons": [

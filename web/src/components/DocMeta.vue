@@ -1,6 +1,7 @@
 <script setup>
 import { computed } from 'vue';
 import { formatDate, isSameDay } from '../utils/date';
+import { siteConfig } from '../siteConfig';
 
 const props = defineProps({
   publishedAt: { type: String, default: '' },
@@ -17,6 +18,28 @@ const showUpdated = computed(
 );
 const updatedText = computed(() => formatDate(props.updatedAt));
 const authorText = computed(() => (props.author || '').trim());
+
+/** GitHub 用户名允许的字符，直接写完整链接时不校验 */
+const GITHUB_USER_RE = /^[A-Za-z0-9-]{1,39}$/;
+
+/**
+ * 作者主页：站点配置 authors 里配了才返回链接，否则保持纯文本。
+ * 值可以是 GitHub 用户名（自动拼成 github.com/用户名）或完整 http(s) 链接。
+ */
+const authorUrl = computed(() => {
+  const profiles = siteConfig.value && siteConfig.value.authors;
+  const name = authorText.value;
+  if (!profiles || !name) return '';
+
+  const raw = profiles[name];
+  const value = typeof raw === 'string' ? raw.trim() : '';
+  if (!value) return '';
+
+  if (/^https?:\/\//i.test(value)) return value;
+
+  const user = value.replace(/^@/, '');
+  return GITHUB_USER_RE.test(user) ? `https://github.com/${user}` : '';
+});
 </script>
 
 <template>
@@ -38,12 +61,22 @@ const authorText = computed(() => (props.author || '').trim());
       </svg>
       更新于 {{ updatedText }}
     </span>
-    <span v-if="authorText" class="doc-meta-item doc-meta-author" :title="`发布者：${authorText}`">
+    <span v-if="authorText" class="doc-meta-item doc-meta-author">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
         <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"></path>
         <circle cx="12" cy="7" r="4"></circle>
       </svg>
-      发布者：{{ authorText }}
+      <!-- 「发布者：」是纯文字，只有作者名可点击 -->
+      <span class="doc-meta-author-text">
+        发布者：<a
+          v-if="authorUrl"
+          class="doc-meta-author-link"
+          :href="authorUrl"
+          target="_blank"
+          rel="noopener noreferrer"
+          :title="`打开作者主页：${authorText}`"
+        >{{ authorText }}</a><span v-else>{{ authorText }}</span>
+      </span>
     </span>
   </div>
 </template>

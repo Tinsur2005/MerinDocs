@@ -1223,28 +1223,29 @@ body {
   font-weight: 600;
 }
 
-/* 层级缩进：逐级加深（每级 16px），一眼区分级别高低 */
-.toc-level-1 .toc-row {
+/* 层级缩进：逐级加深（每级 16px），一眼区分级别高低。
+   注意选择器要写成 .toc-row.toc-level-N：层级类挂在行元素自身，不是祖先元素 */
+.toc-row.toc-level-1 {
   padding-left: 12px;
 }
 
-.toc-level-2 .toc-row {
+.toc-row.toc-level-2 {
   padding-left: 28px;
 }
 
-.toc-level-3 .toc-row {
+.toc-row.toc-level-3 {
   padding-left: 44px;
 }
 
-.toc-level-4 .toc-row {
+.toc-row.toc-level-4 {
   padding-left: 60px;
 }
 
-.toc-level-5 .toc-row {
+.toc-row.toc-level-5 {
   padding-left: 76px;
 }
 
-.toc-level-6 .toc-row {
+.toc-row.toc-level-6 {
   padding-left: 92px;
 }
 
@@ -1825,7 +1826,8 @@ body {
   margin-bottom: 22px;
   padding-bottom: 14px;
   border-bottom: 1px solid var(--color-border);
-  color: var(--color-muted);
+  /* 发布于 / 更新于 / 发布者三项统一使用同一个颜色 */
+  color: var(--color-text-secondary);
   font-size: 13px;
   line-height: 1.6;
 }
@@ -1845,7 +1847,6 @@ body {
 
 .doc-meta-updated {
   position: relative;
-  color: var(--color-text-secondary);
 }
 
 .doc-meta-updated::before {
@@ -1856,14 +1857,24 @@ body {
   width: 3px;
   height: 3px;
   border-radius: 50%;
-  background: var(--color-muted);
+  background: var(--color-text-secondary);
   transform: translateY(-50%);
 }
 
 /* 发布人：贴在这一行的最右边，和左边的发布时间形成两端对齐 */
 .doc-meta-author {
   margin-left: auto;
-  color: var(--color-text-secondary);
+}
+
+/* 「发布者：」与作者名作为一整段，避免 flex gap 把冒号和名字撑开 */
+.doc-meta-author-text {
+  white-space: nowrap;
+}
+
+/* 只有作者名是链接：主题蓝、无下划线（hover 也不出现） */
+.doc-meta-author-link {
+  color: var(--color-primary);
+  text-decoration: none;
 }
 
 .pdf-meta {
