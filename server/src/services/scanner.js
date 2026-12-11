@@ -15,6 +15,71 @@ let slugIndex = null;
 let slugByPath = null;
 
 /**
+ * 目录标签元数据：放在目标文件夹里随笔记一起提交，git push 后刷新即可生效。
+ * 用下划线开头而非点开头——Windows 资源管理器默认不显示点开头的文件，
+ * 找起来还得先开「显示隐藏文件」。
+ * 优先读 _classification.json（可带颜色），退而支持 _label（只写一行文字）。
+ */
+const META_FILE = '_classification.json';
+const LABEL_FILE = '_label';
+// 标签文字上限：太长会把侧栏撑变形，超出直接截断
+const LABEL_MAX_LEN = 12;
+// 只接受 #rgb / #rrggbb，挡住任意字符串注入到 style 里
+const LABEL_COLOR_RE = /^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i;
+
+/** 读取目录元数据：没有元数据文件时零额外 IO（先看 entries 里有没有） */
+async function readDirMeta(dirPath, entries) {
+  const has = (name) => entries.some((e) => e.isFile() && e.name === name);
+
+  if (has(META_FILE)) {
+    try {
+      const raw = await fs.readFile(path.join(dirPath, META_FILE), 'utf-8');
+      return normalizeMeta(JSON.parse(raw));
+    } catch (e) {
+      // 单个目录的 JSON 写坏只丢这个标签，不能影响整棵树
+      console.warn(`[scanner] 目录元数据无效已忽略：${dirPath} ${e.message}`);
+      return null;
+    }
+  }
+
+  if (has(LABEL_FILE)) {
+    try {
+      const raw = await fs.readFile(path.join(dirPath, LABEL_FILE), 'utf-8');
+      return normalizeMeta({ label: raw });
+    } catch {
+      return null;
+    }
+  }
+
+  return null;
+}
+
+/** 规整元数据：去 BOM / 换行 / 控制字符，压成单行并截断；颜色非法则忽略 */
+function normalizeMeta(data) {
+  if (!data || typeof data !== 'object') return null;
+  const rawLabel = data.label == null ? '' : String(data.label);
+  const label = rawLabel
+    .replace(/^\uFEFF/, '')
+    .replace(/[\u0000-\u001f\u007f]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, LABEL_MAX_LEN);
+  if (!label) return null;
+
+  const color = typeof data.labelColor === 'string' && LABEL_COLOR_RE.test(data.labelColor) ? data.labelColor : '';
+  return { label, labelColor: color };
+}
+
+/** 只把有值的字段挂到节点上，避免树里多出一堆空 key */
+function labelFields(meta) {
+  if (!meta) return {};
+  const out = { label: meta.label };
+  if (meta.labelColor) out.labelColor = meta.labelColor;
+  return out;
+}
+
+
+/**
  * 扫描 note 目录，构建分类导航树（结果内存缓存）。
  * 支持文件夹嵌套：note/A -> A/B -> A/B/C，递归实现，天然支持三层及更多层。
  * 节点统一为 { type, name, order, path, ... }：
@@ -27,7 +92,7 @@ export async function scanTree() {
   if (pending) return pending;
   pending = (async () => {
     try {
-      const categories = await scanDir(NOTE_DIR, '', 0);
+      const { nodes: categories } = await scanDir(NOTE_DIR, '', 0);
       await sortFilesByPublished(categories);
       buildSlugIndex(categories);
       cache = categories;
@@ -145,19 +210,29 @@ export async function getSlugForPath(relPath) {
   return (slugByPath && slugByPath.get(relPath)) || null;
 }
 
-/** 递归扫描一层目录：返回该目录下排序后的 子文件夹 + md 文档 节点 */
+/** 递归扫描一层目录：返回该目录下排序后的 子文件夹 + md 文档 节点，以及自身标签 */
 async function scanDir(dirPath, relPath, depth) {
   const entries = await fs.readdir(dirPath, { withFileTypes: true });
+  // 本目录自己的标签元数据：由父层在构建节点时取走
+  const meta = await readDirMeta(dirPath, entries);
   const nodes = [];
   for (const entry of entries) {
     if (entry.name === 'assets') continue; // 资源目录，不作为分类
+    if (entry.name === META_FILE || entry.name === LABEL_FILE) continue; // 元数据文件不是笔记
     const childRel = relPath ? `${relPath}/${entry.name}` : entry.name;
 
     if (entry.isDirectory()) {
-      const children = await scanDir(path.join(dirPath, entry.name), childRel, depth + 1);
-      if (children.length === 0) continue; // 空目录不展示
+      const child = await scanDir(path.join(dirPath, entry.name), childRel, depth + 1);
+      if (child.nodes.length === 0) continue; // 空目录不展示
       const { order, name } = parseFileName(entry.name);
-      nodes.push({ type: 'dir', name, order, path: childRel, children });
+      nodes.push({
+        type: 'dir',
+        name,
+        order,
+        path: childRel,
+        children: child.nodes,
+        ...labelFields(child.meta),
+      });
     } else if (depth > 0 && entry.isFile() && /\.(md|pdf)$/i.test(entry.name)) {
       const { order, name } = parseFileName(entry.name);
       const kind = /\.pdf$/i.test(entry.name) ? 'pdf' : 'md';
@@ -180,7 +255,7 @@ async function scanDir(dirPath, relPath, depth) {
     }
   }
   nodes.sort(sortNodes(depth));
-  return nodes;
+  return { nodes, meta };
 }
 
 /** 顶层按 CATEGORY_ORDER 自定义排序，嵌套层按文件名数字前缀排序（文件夹优先） */

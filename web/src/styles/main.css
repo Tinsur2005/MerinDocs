@@ -716,17 +716,51 @@ body {
   transform: rotate(-90deg);
 }
 
+/* 分类名 + 标签：整段占满中间，名字先省略，标签不被压缩，计数始终靠右 */
+.cat-label-wrap {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
 /* 分类名：导航栏变窄时用省略号截断，不换行 */
 .cat-name {
-  flex: 1;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
+/* 目录标签（更新中 / 热门等）：小号 pill，颜色由 --label-color 决定 */
+.cat-label {
+  flex-shrink: 0;
+  max-width: 76px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 16px;
+  padding: 0 6px;
+  border-radius: 3px;
+  color: var(--label-color, var(--color-muted));
+  background: var(--color-tag-bg);
+  border: 1px solid transparent;
+}
+
+/* 支持 color-mix 的浏览器用标签主色的淡底与描边，夜间同样成立 */
+@supports (background: color-mix(in srgb, red 10%, transparent)) {
+  .cat-label {
+    background: color-mix(in srgb, var(--label-color, var(--color-muted)) 14%, transparent);
+    border-color: color-mix(in srgb, var(--label-color, var(--color-muted)) 30%, transparent);
+  }
+}
+
 .cat-count {
   flex-shrink: 0;
+  margin-left: 6px;
   font-size: 12px;
   color: var(--color-muted);
   background: var(--color-tag-bg);

@@ -76,4 +76,3 @@ function formatDay(iso) {
     <RedirectConfirm v-model="showRedirect" :url="redirectUrl" @confirm="onRedirectConfirm" />
   </section>
 </template>
-

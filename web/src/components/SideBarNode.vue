@@ -30,6 +30,20 @@ const totalFiles = computed(() => {
   walk(props.node.children || []);
   return n;
 });
+
+// 标签预设色：目录里只写文字，配色统一在这里维护，改一处全站生效；
+// 个别目录需要特殊色时，在 _classification.json 里写 labelColor 覆盖
+const LABEL_PRESETS = {
+  更新中: '#d98616',
+  热门: '#d64545',
+  新: '#2f9e44',
+  归档: '#7a8288',
+  完结: '#7a8288',
+};
+const labelStyle = computed(() => {
+  const color = props.node.labelColor || LABEL_PRESETS[props.node.label] || '';
+  return color ? { '--label-color': color } : null;
+});
 </script>
 
 <template>
@@ -43,7 +57,10 @@ const totalFiles = computed(() => {
       <span class="cat-arrow" :class="{ collapsed: isCollapsed }">
         <svg viewBox="0 0 10 10" aria-hidden="true"><path d="M2 3 L5 7 L8 3 Z" fill="currentColor"></path></svg>
       </span>
-      <span class="cat-name">{{ node.name }}</span>
+      <span class="cat-label-wrap">
+        <span class="cat-name">{{ node.name }}</span>
+        <span v-if="node.label" class="cat-label" :style="labelStyle" :title="node.label">{{ node.label }}</span>
+      </span>
       <span class="cat-count">{{ totalFiles }}</span>
     </div>
     <!-- 展开/收起：grid-template-rows 0fr→1fr 过渡，内容按自身高度丝滑展开 -->
